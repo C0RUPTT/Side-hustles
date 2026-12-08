@@ -42,6 +42,9 @@ def parse_listing(d: dict[str, Any]) -> Listing | None:
             )
         )
     ref = d.get("reference") or {}
+    seller = d.get("seller") or {}
+    sstats = seller.get("statistics") or {}
+    median_secs = sstats.get("median_trade_time")
     lid = str(d.get("id"))
     return Listing(
         venue="csfloat",
@@ -58,6 +61,11 @@ def parse_listing(d: dict[str, Any]) -> Listing | None:
         created_at=d.get("created_at"),
         venue_estimate=_cents(ref.get("predicted_price") or ref.get("base_price")),
         is_auction=d.get("type") == "auction",
+        seller_online=seller.get("online"),
+        seller_away=seller.get("away"),
+        seller_trades=sstats.get("total_trades"),
+        seller_failed_trades=sstats.get("total_failed_trades"),
+        seller_median_trade_minutes=(median_secs / 60.0) if median_secs is not None else None,
     )
 
 

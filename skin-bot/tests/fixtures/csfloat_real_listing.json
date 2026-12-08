@@ -1,0 +1,53 @@
+{
+ "data": [
+  {
+   "id": "1050467153146415388",
+   "created_at": "2026-12-08T17:41:26.046874Z",
+   "type": "buy_now",
+   "price": 3800,
+   "state": "listed",
+   "seller": {
+    "away": false,
+    "online": true,
+    "statistics": {
+     "median_trade_time": 379,
+     "total_failed_trades": 0,
+     "total_trades": 194,
+     "total_verified_trades": 194
+    }
+   },
+   "reference": {
+    "base_price": 3716,
+    "float_factor": 0.99324256,
+    "predicted_price": 3691,
+    "quantity": 400
+   },
+   "item": {
+    "def_index": 10,
+    "paint_index": 919,
+    "paint_seed": 153,
+    "float_value": 0.05969443917274475,
+    "market_hash_name": "FAMAS | Commemoration (Factory New)",
+    "stickers": [
+     {
+      "stickerId": 8615,
+      "slot": 2,
+      "wear": 0.91,
+      "name": "Sticker | M80 (Foil) | Austin 2025",
+      "reference": {
+       "price": 4
+      }
+     },
+     {
+      "stickerId": 7097,
+      "slot": 3,
+      "name": "Sticker | maden | Paris 2023",
+      "reference": {
+       "price": 1
+      }
+     }
+    ]
+   }
+  }
+ ]
+}

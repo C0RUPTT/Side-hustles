@@ -249,3 +249,32 @@ def test_engine_auto_mode_demotes_when_live_underperforms(cfg, ledger, monkeypat
         ledger.record_sale(tid, "csfloat", 20.0, 20.2)  # 1% live margin vs 10% paper
     status = bot.auto_status()
     assert not status.allowed and "back to alerts" in status.reason
+
+
+# ---- real CSFloat format (captured 2026-12-08) and seller filters -----------
+
+
+def test_parse_real_csfloat_listing():
+    l = parse_listing(load("csfloat_real_listing.json")["data"][0])
+    assert l.price == 38.0 and l.venue_estimate == 36.91
+    assert [(s.wear, s.price) for s in l.stickers] == [(0.91, 0.04), (0.0, 0.01)]
+    assert l.seller_online is True and l.seller_away is False
+    assert l.seller_trades == 194 and l.seller_failed_trades == 0
+    assert l.seller_median_trade_minutes == pytest.approx(379 / 60)
+
+
+@pytest.mark.parametrize("kw,expect", [
+    ({}, None),
+    ({"seller_away": True}, "away"),
+    ({"seller_online": False}, "offline"),
+    ({"seller_trades": 100, "seller_failed_trades": 10}, "fails"),
+    ({"seller_median_trade_minutes": 600}, "slow"),
+])
+def test_seller_filter(cfg, kw, expect):
+    b = PriceBook(cfg.pricing, stats={NAME: stats()})
+    l = Listing(venue="csfloat", listing_id="1", market_hash_name=NAME, price=20.0, **kw)
+    opp = evaluate(l, b, cfg)
+    if expect is None:
+        assert opp.flagged
+    else:
+        assert not opp.flagged and any(expect in r for r in opp.reasons)

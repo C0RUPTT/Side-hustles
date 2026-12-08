@@ -71,6 +71,12 @@ class Listing:
     # The venue's own estimate of value, if it gives one (CSFloat does).
     venue_estimate: float | None = None
     is_auction: bool = False
+    # Seller reliability (CSFloat: the seller must send the trade).
+    seller_online: bool | None = None
+    seller_away: bool | None = None
+    seller_trades: int | None = None
+    seller_failed_trades: int | None = None
+    seller_median_trade_minutes: float | None = None
 
     @property
     def variant(self) -> str | None:

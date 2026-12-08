@@ -35,6 +35,10 @@ max_price = 150.0
 poll_seconds = 10
 reaction_delay_seconds = 3  # paper snipes only count if still listed after this
 sell_venues = ["csfloat", "skinport"]
+skip_away_sellers = true          # on CSFloat the seller must send you the item
+skip_offline_sellers = true
+max_seller_fail_rate = 0.05       # skip sellers who fail more than 5% of trades
+max_seller_median_trade_minutes = 120
 
 [risk]
 bankroll = 300.0

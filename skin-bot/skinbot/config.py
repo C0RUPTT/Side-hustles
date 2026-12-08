@@ -85,6 +85,11 @@ class ScanConfig:
     reaction_delay_seconds: float = 3.0
     # Where we expect to sell. "best" picks the venue with the highest net.
     sell_venues: list[str] = field(default_factory=lambda: ["csfloat", "skinport"])
+    # Seller filters: on CSFloat the seller has to send you the item.
+    skip_away_sellers: bool = True
+    skip_offline_sellers: bool = True
+    max_seller_fail_rate: float = 0.05
+    max_seller_median_trade_minutes: float = 120.0
 
 
 @dataclass

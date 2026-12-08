@@ -60,12 +60,33 @@ def evaluate(listing: Listing, book: PriceBook, cfg: Config) -> Opportunity | No
         ok = False
     if best.net_profit < s.min_profit:
         ok = False
+    seller_problem = seller_issue(listing, cfg)
+    if seller_problem:
+        ok = False
+        reasons.append(seller_problem)
     if listing.price < SUSPICIOUS_DISCOUNT * val.fair_value:
         reasons.append("more than 50% under fair value: check it by hand")
         val.confidence = "low"
     best.flagged = ok
     best.reasons = reasons
     return best
+
+
+def seller_issue(listing: Listing, cfg: Config) -> str | None:
+    """Reason to skip a seller who may never send the trade, or None if fine."""
+    s = cfg.scan
+    if s.skip_away_sellers and listing.seller_away:
+        return "seller is set to away"
+    if s.skip_offline_sellers and listing.seller_online is False:
+        return "seller is offline"
+    if listing.seller_trades and listing.seller_failed_trades is not None:
+        rate = listing.seller_failed_trades / listing.seller_trades
+        if rate > s.max_seller_fail_rate:
+            return f"seller fails {rate:.0%} of trades"
+    if (listing.seller_median_trade_minutes is not None
+            and listing.seller_median_trade_minutes > s.max_seller_median_trade_minutes):
+        return f"seller is slow (median {listing.seller_median_trade_minutes:.0f} min to send)"
+    return None
 
 
 def bid_price(fair_value: float, book: PriceBook, cfg: Config, buy_venue: str, sell_venue: str, weekly_vol: float) -> float:
