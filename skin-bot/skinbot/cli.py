@@ -134,6 +134,17 @@ def cmd_void_paper(args, cfg) -> None:
     print(f"voided {len(ids)} paper trade(s); they no longer count anywhere")
 
 
+def cmd_digest(args, cfg) -> None:
+    from .digest import build_digest
+    from .notify import Notifier
+
+    text = build_digest(Ledger(cfg.db_path), cfg)
+    if args.send:
+        Notifier(cfg.discord_webhook).send(text)
+    else:
+        print(text)
+
+
 def cmd_kill(args, cfg) -> None:
     path = Path(cfg.risk.kill_switch_file)
     if args.state == "on":
@@ -240,6 +251,9 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_parser("check-csfloat", help="show a raw CSFloat listing to verify parsing").set_defaults(
         fn=cmd_check_csfloat)
 
+    dg = sub.add_parser("digest", help="show the daily summary (--send to post it to Discord)")
+    dg.add_argument("--send", action="store_true")
+    dg.set_defaults(fn=cmd_digest)
     vp = sub.add_parser("void-paper", help="remove bad paper trades from the stats")
     vp.add_argument("ids", type=int, nargs="*", default=[])
     vp.add_argument("--low-confidence", action="store_true", help="void every low-confidence paper trade")

@@ -144,6 +144,8 @@ class Config:
     auto_buy: AutoBuyConfig = field(default_factory=AutoBuyConfig)
     # Path to a TOML file of known valuable patterns (see patterns.example.toml).
     patterns_file: str = ""
+    # Hour (0-23, laptop's local time) to send the daily Discord summary; -1 = off.
+    digest_hour: int = 21
 
 
 def _apply(obj: Any, values: dict[str, Any]) -> None:

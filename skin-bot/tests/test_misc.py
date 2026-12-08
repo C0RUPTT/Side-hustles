@@ -87,3 +87,28 @@ def test_cli_deals(tmp_path, monkeypatch, capsys, cfg):
     main(["deals"])
     out = capsys.readouterr().out
     assert NAME in out and "paper-bought" in out and "item/42" in out
+
+
+def test_digest_content_and_schedule(cfg, ledger):
+    from datetime import datetime, timezone
+
+    from skinbot.digest import build_digest, digest_due, mark_sent
+    from skinbot.evaluator import evaluate
+    from skinbot.models import Listing
+
+    book = PriceBook(cfg.pricing, stats={NAME: stats()})
+    opp = evaluate(Listing("csfloat", "1", NAME, 20.0), book, cfg)
+    ledger.save_opportunity(opp)
+    ledger.open_paper(opp, 20.3)
+    ledger.open_paper(opp, 20.3, status="missed")
+    text = build_digest(ledger, cfg)
+    assert "1 deal(s) flagged, 1 paper-bought, 1 gone" in text
+    assert "trades 0/100" in text and "update survived no" in text
+
+    morning = datetime(2026, 12, 8, 8, tzinfo=timezone.utc)
+    evening = datetime(2026, 12, 8, 21, 5, tzinfo=timezone.utc)
+    assert not digest_due(ledger, 21, morning)
+    assert digest_due(ledger, 21, evening)
+    mark_sent(ledger, evening)
+    assert not digest_due(ledger, 21, evening)
+    assert digest_due(ledger, 21, datetime(2026, 12, 9, 22, tzinfo=timezone.utc))

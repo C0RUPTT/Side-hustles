@@ -8,6 +8,7 @@ import time
 from dataclasses import dataclass
 
 from .config import Config
+from .digest import build_digest, digest_due, mark_sent
 from .evaluator import evaluate
 from .fees import buy_cost
 from .gate import evaluate_gate
@@ -188,12 +189,18 @@ class Bot:
             and opp.listing.price <= self.cfg.auto_buy.max_auto_price
         )
 
+    def maybe_send_digest(self) -> None:
+        hour = self.cfg.digest_hour
+        if hour >= 0 and digest_due(self.ledger, hour):
+            self.notifier.send(build_digest(self.ledger, self.cfg))
+            mark_sent(self.ledger)
+
     # ---- main loop -------------------------------------------------------
 
     def run(self) -> None:
         cfg = self.cfg
-        timers = {"refs": 0.0, "sales": 0.0, "updates": 0.0, "resolve": 0.0, "bids": 0.0}
-        every = {"refs": 1800, "sales": 120, "updates": 300, "resolve": 3600, "bids": 3600}
+        timers = {"refs": 0.0, "sales": 0.0, "updates": 0.0, "resolve": 0.0, "bids": 0.0, "digest": 0.0}
+        every = {"refs": 1800, "sales": 120, "updates": 300, "resolve": 3600, "bids": 3600, "digest": 60}
         self.notifier.send(f"skinbot started in {cfg.auto_buy.mode} mode")
         while True:
             now = time.monotonic()
@@ -203,6 +210,7 @@ class Bot:
                 "sales": self.collect_sales,
                 "bids": self.refresh_paper_bids,
                 "resolve": lambda: resolve_paper(self.ledger, self.book, cfg),
+                "digest": self.maybe_send_digest,
             }
             for name, job in jobs.items():
                 if now - timers[name] >= every[name]:

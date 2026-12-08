@@ -6,6 +6,7 @@ currency = "USD"
 csfloat_api_key = ""        # CSFloat > Profile > Developers
 discord_webhook = ""        # Discord channel > Integrations > Webhooks
 patterns_file = "patterns.toml"
+digest_hour = 21            # daily Discord summary at 9pm local time; -1 turns it off
 
 # Fees as fractions. Gathered from second-hand sources in Dec 2026:
 # CHECK EACH AGAINST THE VENUE'S OWN FEE PAGE before trusting profit numbers.
