@@ -98,7 +98,7 @@ def test_sticker_credit_ignores_scraped_and_cheap():
     stickers = [Sticker("good", wear=0.0, price=100.0), Sticker("scraped", wear=0.3, price=1000.0),
                 Sticker("cheap", wear=0.0, price=1.0)]
     v = book(stats={NAME: stats()}).value(listing(20, stickers=stickers))
-    assert v.sticker_credit == pytest.approx(100 * 0.06)
+    assert v.sticker_credit == pytest.approx(100 * 0.02)
 
 
 def test_doppler_phase_is_never_priced_from_the_all_phase_median():

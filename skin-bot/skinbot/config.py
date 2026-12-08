@@ -63,8 +63,10 @@ class PricingConfig:
     # How many standard deviations of hold risk to charge against a deal.
     risk_z: float = 1.0
     # Sticker value credited, by sticker price. List of [min_sticker_price, fraction].
+    # Real premiums are small: a $4,350 Katowice 2014 sticker on a cheap AK was
+    # listed at a 3.2% premium and CSFloat still marked it overpriced.
     sticker_credit_tiers: list[list[float]] = field(
-        default_factory=lambda: [[0.0, 0.0], [5.0, 0.03], [50.0, 0.06], [500.0, 0.10]]
+        default_factory=lambda: [[0.0, 0.0], [5.0, 0.01], [50.0, 0.02], [500.0, 0.025]]
     )
     # Minimum own-recorded sales in a float bucket before trusting its premium.
     min_bucket_sales: int = 8
