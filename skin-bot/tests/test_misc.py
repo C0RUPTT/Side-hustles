@@ -70,3 +70,20 @@ def test_cli_end_to_end(tmp_path, monkeypatch, capsys):
     assert (tmp_path / "KILL").exists()
     main(["kill", "off"])
     assert not (tmp_path / "KILL").exists()
+
+
+def test_cli_deals(tmp_path, monkeypatch, capsys, cfg):
+    from skinbot.evaluator import evaluate
+    from skinbot.models import Listing
+
+    monkeypatch.chdir(tmp_path)
+    main(["deals"])
+    assert "no deals" in capsys.readouterr().out
+    led = Ledger("skinbot.db")
+    book = PriceBook(cfg.pricing, stats={NAME: stats()})
+    opp = evaluate(Listing("csfloat", "42", NAME, 20.0, url="https://csfloat.com/item/42"), book, cfg)
+    led.save_opportunity(opp)
+    led.open_paper(opp, 20.3)
+    main(["deals"])
+    out = capsys.readouterr().out
+    assert NAME in out and "paper-bought" in out and "item/42" in out

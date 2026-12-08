@@ -102,6 +102,26 @@ def cmd_report(args, cfg) -> None:
         print("KILL SWITCH IS ON")
 
 
+def cmd_deals(args, cfg) -> None:
+    ledger = Ledger(cfg.db_path)
+    rows = ledger.db.execute(
+        "SELECT o.*, (SELECT status FROM paper_trades p WHERE p.venue=o.venue AND p.listing_id=o.listing_id"
+        " ORDER BY p.id DESC LIMIT 1) AS paper_status"
+        " FROM opportunities o ORDER BY o.id DESC LIMIT ?", (args.n,)).fetchall()
+    if not rows:
+        print("no deals flagged yet")
+    for r in rows:
+        paper = {"open": "paper-bought", "missed": "gone before we could react", None: "skipped (risk limits)"}.get(
+            r["paper_status"], r["paper_status"])
+        print(f"{r['seen_at']}  {r['market_hash_name']}")
+        print(f"    ${r['price']:.2f} vs fair ${r['fair_value']:.2f} -> net ${r['net_profit']:.2f}"
+              f" ({r['margin']:.1%}) selling on {r['sell_venue']}, confidence {r['confidence']}, {paper}")
+        if r["reasons"]:
+            print(f"    why: {r['reasons']}")
+        if r["url"]:
+            print(f"    {r['url']}")
+
+
 def cmd_kill(args, cfg) -> None:
     path = Path(cfg.risk.kill_switch_file)
     if args.state == "on":
@@ -201,6 +221,9 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_parser("resolve", help="close paper trades whose hold has ended").set_defaults(fn=cmd_resolve)
     sub.add_parser("gate", help="show whether auto-buy has been earned").set_defaults(fn=cmd_gate)
     sub.add_parser("report", help="paper and live profit summary").set_defaults(fn=cmd_report)
+    d = sub.add_parser("deals", help="show the most recent flagged deals")
+    d.add_argument("-n", type=int, default=10)
+    d.set_defaults(fn=cmd_deals)
     sub.add_parser("sell-plan", help="where and at what price to list held items").set_defaults(fn=cmd_sell_plan)
     sub.add_parser("check-csfloat", help="show a raw CSFloat listing to verify parsing").set_defaults(
         fn=cmd_check_csfloat)
