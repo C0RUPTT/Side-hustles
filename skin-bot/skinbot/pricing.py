@@ -185,15 +185,10 @@ class PriceBook:
             base = listing.venue_estimate
             confidence = "low"
             reasons.append(f"only the venue's own estimate (${base:.2f})")
-        elif st and listing.variant is not None:
-            meds = [m for m in (st.median_7d, st.median_30d) if m]
-            if not meds:
-                return None
-            base = min(meds) / self.ratio(st.source)
-            volume_7d = st.volume_7d
-            confidence = "low"
-            reasons.append(f"{listing.variant}: phase-blind reference only")
         else:
+            # A Doppler-type skin with no phase-specific price: the name's median
+            # mixes every phase (an Emerald sale can be 10x a Phase 1), so it
+            # says nothing about this copy. Skip it rather than guess.
             return None
 
         if volume_7d < cfg.min_sales_7d:

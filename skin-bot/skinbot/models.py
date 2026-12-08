@@ -36,7 +36,21 @@ DOPPLER_PHASES: dict[int, str] = {
     853: "Phase 2",
     854: "Phase 3",
     855: "Phase 4",
+    # Glock-18 Gamma Doppler.
+    1119: "Emerald",
+    1120: "Phase 1",
+    1121: "Phase 2",
+    1122: "Phase 3",
+    1123: "Phase 4",
 }
+
+
+def doppler_variant(market_hash_name: str, paint_index: int | None) -> str | None:
+    """The phase of a Doppler-type skin. An index we don't know still gets its own
+    variant, so it is never priced from the phase-blind name median."""
+    if paint_index is None or "Doppler" not in market_hash_name:
+        return None
+    return DOPPLER_PHASES.get(paint_index, f"paint {paint_index}")
 
 
 def wear_tier(float_value: float) -> tuple[str, float, float] | None:
@@ -81,9 +95,7 @@ class Listing:
     @property
     def variant(self) -> str | None:
         """Extra price-relevant variant hidden from the name (e.g. Doppler phase)."""
-        if self.paint_index is not None and "Doppler" in self.market_hash_name:
-            return DOPPLER_PHASES.get(self.paint_index)
-        return None
+        return doppler_variant(self.market_hash_name, self.paint_index)
 
     @property
     def price_key(self) -> str:
@@ -123,9 +135,7 @@ class SaleRecord:
 
     @property
     def variant(self) -> str | None:
-        if self.paint_index is not None and "Doppler" in self.market_hash_name:
-            return DOPPLER_PHASES.get(self.paint_index)
-        return None
+        return doppler_variant(self.market_hash_name, self.paint_index)
 
 
 @dataclass

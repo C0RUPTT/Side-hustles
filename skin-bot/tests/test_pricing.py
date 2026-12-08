@@ -101,12 +101,11 @@ def test_sticker_credit_ignores_scraped_and_cheap():
     assert v.sticker_credit == pytest.approx(100 * 0.06)
 
 
-def test_doppler_phase_without_own_data_is_low_confidence():
+def test_doppler_phase_is_never_priced_from_the_all_phase_median():
     name = "★ Karambit | Doppler (Factory New)"
     l = listing(500, name=name, paint_index=415)
     assert l.variant == "Ruby"
-    v = book(stats={name: stats(name=name, m7=900, m30=950)}).value(l)
-    assert v.confidence == "low"
+    assert book(stats={name: stats(name=name, m7=900, m30=950)}).value(l) is None
 
 
 def test_doppler_phase_priced_from_own_phase_sales():
@@ -170,3 +169,10 @@ def test_bid_price_respects_margin():
     bid = bid_price(v.fair_value, b, cfg, "csfloat", "csfloat", v.weekly_vol)
     opp = evaluate(listing(round(bid - 0.01, 2)), b, cfg)
     assert opp.margin >= cfg.scan.min_margin - 1e-6
+
+
+def test_unknown_doppler_index_is_never_phase_blind():
+    from skinbot.models import Listing, doppler_variant
+    assert doppler_variant("Glock-18 | Gamma Doppler (Factory New)", 1120) == "Phase 1"
+    assert doppler_variant("★ Karambit | Doppler (Factory New)", 99999) == "paint 99999"
+    assert doppler_variant("AK-47 | Redline (Field-Tested)", 1120) is None
