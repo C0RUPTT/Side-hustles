@@ -1,0 +1,10 @@
+__pycache__/
+*.pyc
+.venv/
+*.egg-info/
+config.toml
+*.db
+*.db-journal
+KILL
+logs/
+.pytest_cache/

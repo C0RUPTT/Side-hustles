@@ -1,0 +1,10 @@
+# Known valuable patterns (paint seeds). A match is ALWAYS sent to you for a
+# manual look and never auto-bought. Seeds below are widely cited examples;
+# verify them against a pattern database before relying on them, and add your own.
+# multiplier = how much to scale fair value; leave at 1.0 to just get alerted.
+
+[[pattern]]
+name = "AK-47 | Case Hardened (Field-Tested)"
+seeds = [661, 670, 321, 151, 955, 387]
+note = "possible blue gem: check the blue % before buying"
+multiplier = 1.0

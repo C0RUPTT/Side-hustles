@@ -1,0 +1,61 @@
+# skinbot configuration. Copy to config.toml (`skinbot init` does this).
+# Secrets can also come from environment variables CSFLOAT_API_KEY and DISCORD_WEBHOOK.
+
+db_path = "skinbot.db"
+currency = "USD"
+csfloat_api_key = ""        # CSFloat > Profile > Developers
+discord_webhook = ""        # Discord channel > Integrations > Webhooks
+patterns_file = "patterns.toml"
+
+# Fees as fractions. Gathered from second-hand sources in Dec 2026:
+# CHECK EACH AGAINST THE VENUE'S OWN FEE PAGE before trusting profit numbers.
+[fees.csfloat]
+sell_fee = 0.02
+withdraw_fee = 0.025        # 0.5-2.5% depending on volume; worst case by default
+
+[fees.skinport]
+sell_fee = 0.08
+withdraw_fee = 0.0
+high_value_threshold = 1000.0
+high_value_sell_fee = 0.06
+
+[pricing]
+min_sales_7d = 10           # liquidity filter
+sell_undercut = 0.02        # list 2% under fair value to sell quickly
+hold_days = 10              # 7-day trade protection + time to sell
+weekly_drift = -0.016       # market trend; Apr-Dec 2026 averaged about -1.6%/week
+default_weekly_vol = 0.04
+risk_z = 1.0                # how cautious the hold-risk charge is
+
+[scan]
+min_margin = 0.05           # net profit / cost, AFTER fees and the hold-risk charge
+min_profit = 1.0
+min_price = 5.0
+max_price = 150.0
+poll_seconds = 10
+reaction_delay_seconds = 3  # paper snipes only count if still listed after this
+sell_venues = ["csfloat", "skinport"]
+
+[risk]
+bankroll = 300.0
+max_price_per_item = 150.0
+max_daily_spend = 150.0
+max_open_exposure = 300.0   # money can be tied up ~8-15 days per flip
+max_units_per_item = 2
+daily_loss_stop = 30.0
+update_pause_hours = 48
+kill_switch_file = "KILL"
+
+[gate]
+min_closed_trades = 100
+min_days = 42
+min_avg_margin = 0.03
+min_win_rate = 0.55
+max_top5_share = 0.5
+require_update_event = true
+max_miss_rate = 0.7
+
+[auto_buy]
+mode = "paper"              # paper -> alert -> auto (auto only works once the gate passes)
+max_auto_price = 50.0
+stage_fraction = 0.25       # auto starts at 25% of the risk caps

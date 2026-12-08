@@ -1,0 +1,32 @@
+{
+  "data": [
+    {
+      "id": "812345678901234567",
+      "created_at": "2026-12-08T10:00:00.000Z",
+      "type": "buy_now",
+      "price": 2150,
+      "state": "listed",
+      "reference": {"base_price": 2600, "predicted_price": 2550, "quantity": 120},
+      "item": {
+        "asset_id": "40000000001",
+        "def_index": 7,
+        "paint_index": 282,
+        "paint_seed": 455,
+        "float_value": 0.1523,
+        "market_hash_name": "AK-47 | Redline (Field-Tested)",
+        "inspect_link": "steam://rungame/730/...",
+        "stickers": [
+          {"stickerId": 1, "slot": 0, "wear": 0, "name": "Sticker | Example Holo", "reference": {"price": 1200}},
+          {"stickerId": 2, "slot": 1, "wear": 0.4, "name": "Sticker | Scraped", "reference": {"price": 5000}}
+        ]
+      }
+    },
+    {
+      "id": "999",
+      "type": "auction",
+      "price": 500,
+      "item": {"market_hash_name": "P250 | Sand Dune (Field-Tested)", "float_value": 0.2}
+    },
+    {"id": "broken"}
+  ]
+}

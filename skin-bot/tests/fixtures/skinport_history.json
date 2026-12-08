@@ -1,0 +1,11 @@
+[
+  {
+    "market_hash_name": "AK-47 | Redline (Field-Tested)",
+    "currency": "USD",
+    "last_24_hours": {"min": 26.0, "max": 31.0, "avg": 28.0, "median": 28.0, "volume": 20},
+    "last_7_days": {"min": 25.0, "max": 33.0, "avg": 28.6, "median": 28.4, "volume": 140},
+    "last_30_days": {"min": 24.0, "max": 35.0, "avg": 29.0, "median": 29.0, "volume": 600},
+    "last_90_days": {"min": 22.0, "max": 40.0, "avg": 30.0, "median": 30.0, "volume": 1800}
+  },
+  {"market_hash_name": "Empty Item", "last_7_days": {}, "last_30_days": {}}
+]
