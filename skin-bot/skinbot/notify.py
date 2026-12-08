@@ -39,6 +39,10 @@ class Notifier:
         if not self.webhook:
             return
         try:
-            requests.post(self.webhook, json={"content": text[:1900]}, timeout=10)
+            r = requests.post(self.webhook, json={"content": text[:1900]}, timeout=10)
         except requests.RequestException as e:  # alerts must never crash the bot
             log.warning("Discord alert failed: %s", e)
+            return
+        if r.status_code >= 400:
+            log.warning("Discord rejected the alert (HTTP %s): check discord_webhook in config.toml",
+                        r.status_code)

@@ -8,3 +8,4 @@ config.toml
 KILL
 logs/
 .pytest_cache/
+patterns.toml
