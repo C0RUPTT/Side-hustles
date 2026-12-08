@@ -26,7 +26,7 @@ class GateResult:
 def evaluate_gate(ledger: Ledger, cfg: GateConfig) -> GateResult:
     trades = ledger.paper_trades()
     closed = [t for t in trades if t["status"] == "closed"]
-    snipes = [t for t in trades if t["kind"] == "snipe"]
+    snipes = [t for t in trades if t["kind"] == "snipe" and t["status"] != "void"]
     missed = [t for t in snipes if t["status"] == "missed"]
 
     profits = [t["realized_profit"] for t in closed]

@@ -171,10 +171,13 @@ class Bot:
                 return
             log.info("auto-buy blocked: %s", decision.reason)
 
-        # Paper record (always, so the proof keeps building) under paper risk limits.
-        decision = RiskManager(cfg.risk, self.ledger, paper=True).check(opp, cost)
         if mode in ("alert", "auto"):
-            self.notifier.send(format_opportunity(opp, mode))
+            prefix = "🔎 CHECK BY HAND\n" if opp.valuation.confidence == "low" else ""
+            self.notifier.send(prefix + format_opportunity(opp, mode))
+        # Low-confidence prices are guesses: never let them into the paper proof.
+        if opp.valuation.confidence == "low":
+            return
+        decision = RiskManager(cfg.risk, self.ledger, paper=True).check(opp, cost)
         if decision.ok:
             paper_snipe(opp, self.ledger, cfg, self.csfloat.listing_active)
 

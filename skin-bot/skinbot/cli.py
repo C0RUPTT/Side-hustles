@@ -71,12 +71,12 @@ def cmd_gate(args, cfg) -> None:
 def cmd_report(args, cfg) -> None:
     ledger = Ledger(cfg.db_path)
     paper = ledger.paper_trades()
-    by = {"open": 0, "missed": 0, "closed": 0}
+    by = {"open": 0, "missed": 0, "closed": 0, "void": 0}
     for t in paper:
         by[t["status"]] = by.get(t["status"], 0) + 1
     closed = [t for t in paper if t["status"] == "closed"]
     print("PAPER")
-    print(f"  open {by['open']}  closed {by['closed']}  missed {by['missed']}")
+    print(f"  open {by['open']}  closed {by['closed']}  missed {by['missed']}  voided {by['void']}")
     if closed:
         p = sum(t["realized_profit"] for t in closed)
         c = sum(t["cost"] for t in closed)
@@ -111,7 +111,8 @@ def cmd_deals(args, cfg) -> None:
     if not rows:
         print("no deals flagged yet")
     for r in rows:
-        paper = {"open": "paper-bought", "missed": "gone before we could react", None: "skipped (risk limits)"}.get(
+        paper = {"open": "paper-bought", "missed": "gone before we could react", "void": "voided",
+                 None: "not paper-traded (low confidence or risk limits)"}.get(
             r["paper_status"], r["paper_status"])
         print(f"{r['seen_at']}  {r['market_hash_name']}")
         print(f"    ${r['price']:.2f} vs fair ${r['fair_value']:.2f} -> net ${r['net_profit']:.2f}"
@@ -120,6 +121,17 @@ def cmd_deals(args, cfg) -> None:
             print(f"    why: {r['reasons']}")
         if r["url"]:
             print(f"    {r['url']}")
+
+
+def cmd_void_paper(args, cfg) -> None:
+    ledger = Ledger(cfg.db_path)
+    ids = args.ids
+    if args.low_confidence:
+        ids += [r["id"] for r in ledger.db.execute("SELECT id FROM paper_trades WHERE confidence='low'")]
+    for tid in ids:
+        ledger.db.execute("UPDATE paper_trades SET status='void' WHERE id=?", (tid,))
+    ledger.db.commit()
+    print(f"voided {len(ids)} paper trade(s); they no longer count anywhere")
 
 
 def cmd_kill(args, cfg) -> None:
@@ -228,6 +240,10 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_parser("check-csfloat", help="show a raw CSFloat listing to verify parsing").set_defaults(
         fn=cmd_check_csfloat)
 
+    vp = sub.add_parser("void-paper", help="remove bad paper trades from the stats")
+    vp.add_argument("ids", type=int, nargs="*", default=[])
+    vp.add_argument("--low-confidence", action="store_true", help="void every low-confidence paper trade")
+    vp.set_defaults(fn=cmd_void_paper)
     k = sub.add_parser("kill", help="emergency stop for all buying")
     k.add_argument("state", choices=["on", "off"])
     k.set_defaults(fn=cmd_kill)

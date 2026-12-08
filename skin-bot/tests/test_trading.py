@@ -278,3 +278,37 @@ def test_seller_filter(cfg, kw, expect):
         assert opp.flagged
     else:
         assert not opp.flagged and any(expect in r for r in opp.reasons)
+
+
+# ---- low-confidence deals stay out of the paper proof ------------------------
+
+
+def test_illiquid_listing_is_not_flagged(cfg):
+    b = PriceBook(cfg.pricing, stats={NAME: stats(vol=1)})
+    opp = evaluate(Listing("csfloat", "1", NAME, 10.0), b, cfg)
+    assert not opp.flagged
+
+
+def test_pattern_family_alerts_but_is_not_paper_traded(cfg, ledger):
+    name = "MAC-10 | Case Hardened (Minimal Wear)"
+    cfg.auto_buy.mode = "alert"
+    ledger.save_stats([stats(name=name, m7=40.0, m30=40.0)])
+    fake = FakeCSFloat([Listing("csfloat", "mac", name, 25.0)])
+    bot = Bot(cfg, ledger=ledger, csfloat=fake, skinport=object(), notifier=FakeNotifier(), watcher=object())
+    found = bot.scan_once()
+    assert found and found[0].valuation.confidence == "low"
+    assert "CHECK BY HAND" in bot.notifier.sent[0]
+    assert ledger.paper_trades() == []
+
+
+def test_void_paper_excludes_from_gate(cfg, ledger, tmp_path, monkeypatch):
+    from skinbot.cli import main
+
+    opp, _ = make_opp(cfg)
+    ledger.open_paper(opp, 20.0, status="missed")
+    monkeypatch.chdir(tmp_path)
+    cfg_file = tmp_path / "c.toml"
+    cfg_file.write_text(f'db_path = "{cfg.db_path}"\n')
+    main(["-c", str(cfg_file), "void-paper", "1"])
+    assert ledger.paper_trades()[0]["status"] == "void"
+    assert evaluate_gate(ledger, cfg.gate).stats["miss_rate"] == 0

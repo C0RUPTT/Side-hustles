@@ -28,6 +28,14 @@ DEFAULT_VENUE_RATIO = {"csfloat": 1.0, "skinport": 1.094, "dmarket": 1.0}
 
 FLOAT_BUCKETS = 5
 
+# Skins whose price depends mostly on the pattern, so a name-level median says
+# little about a given copy (one blue gem sale can triple the median).
+PATTERN_FAMILIES = ("Case Hardened", "Heat Treated", "| Fade", "Marble Fade", "Crimson Web", "Slaughter")
+
+
+def is_pattern_family(market_hash_name: str) -> bool:
+    return any(f in market_hash_name for f in PATTERN_FAMILIES)
+
 
 def _parse_ts(ts: str) -> datetime:
     dt = datetime.fromisoformat(ts.replace("Z", "+00:00"))
@@ -191,6 +199,9 @@ class PriceBook:
         if volume_7d < cfg.min_sales_7d:
             confidence = "low"
             reasons.append(f"illiquid ({volume_7d} sales/7d)")
+        if is_pattern_family(listing.market_hash_name):
+            confidence = "low"
+            reasons.append("pattern-driven skin: the name's price says little about this copy")
 
         float_mult, learned = self._float_multiplier(listing, reasons)
         sticker = self._sticker_credit(listing, reasons)

@@ -60,6 +60,8 @@ def evaluate(listing: Listing, book: PriceBook, cfg: Config) -> Opportunity | No
         ok = False
     if best.net_profit < s.min_profit:
         ok = False
+    if val.volume_7d < cfg.pricing.min_sales_7d:
+        ok = False  # can't trust the price or expect a quick resale
     seller_problem = seller_issue(listing, cfg)
     if seller_problem:
         ok = False
