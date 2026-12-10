@@ -176,3 +176,13 @@ def test_unknown_doppler_index_is_never_phase_blind():
     assert doppler_variant("Glock-18 | Gamma Doppler (Factory New)", 1120) == "Phase 1"
     assert doppler_variant("★ Karambit | Doppler (Factory New)", 99999) == "paint 99999"
     assert doppler_variant("AK-47 | Redline (Field-Tested)", 1120) is None
+
+
+def test_no_sticker_credit_on_souvenirs_or_thin_sticker_prices():
+    gold = [Sticker("sdy (Gold)", wear=0.0, price=2500.0)]
+    name = "Souvenir Sawed-Off | Sage Spray (Field-Tested)"
+    v = book(stats={name: stats(name=name)}).value(listing(5, name=name, stickers=gold))
+    assert v.sticker_credit == 0
+    thin = [Sticker("rare", wear=0.0, price=2500.0, listings=1)]
+    v = book(stats={NAME: stats()}).value(listing(20, stickers=thin))
+    assert v.sticker_credit == 0

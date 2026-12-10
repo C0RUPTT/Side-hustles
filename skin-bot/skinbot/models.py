@@ -66,6 +66,7 @@ class Sticker:
     slot: int | None = None
     wear: float = 0.0  # 0 = unscraped
     price: float | None = None  # market price of the sticker itself
+    listings: int | None = None  # how many copies are listed (None = unknown)
 
 
 @dataclass

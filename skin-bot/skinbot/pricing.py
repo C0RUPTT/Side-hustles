@@ -77,6 +77,10 @@ def load_patterns(path: str) -> list[PatternRule]:
     return rules
 
 
+# A sticker price backed by fewer listings than this earns no credit.
+MIN_STICKER_LISTINGS = 3
+
+
 class PriceBook:
     def __init__(
         self,
@@ -128,9 +132,15 @@ class PriceBook:
 
     def _sticker_credit(self, listing: Listing, reasons: list[str]) -> float:
         credit = 0.0
+        if listing.market_hash_name.startswith("Souvenir "):
+            # Souvenir stickers come with the gun, so its price already includes
+            # them; gold autographs have no real market of their own.
+            return 0.0
         for st in listing.stickers:
             if st.price is None or st.wear > 0:
                 continue
+            if st.listings is not None and st.listings < MIN_STICKER_LISTINGS:
+                continue  # one or two asking prices are not a market price
             frac = 0.0
             for min_price, tier_frac in self.cfg.sticker_credit_tiers:
                 if st.price >= min_price:

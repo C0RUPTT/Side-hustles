@@ -39,6 +39,7 @@ def parse_listing(d: dict[str, Any]) -> Listing | None:
                 slot=s.get("slot"),
                 wear=float(s.get("wear") or 0.0),
                 price=_cents(ref.get("price")),
+                listings=ref.get("quantity"),
             )
         )
     ref = d.get("reference") or {}
