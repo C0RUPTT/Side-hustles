@@ -22,6 +22,19 @@ STEAM_NEWS = "https://api.steampowered.com/ISteamNews/GetNewsForApp/v2/"
 
 PAUSE_KEY = "paused_until"
 
+# Tournament news (a Major's grand final, Pick'em, qualifiers) does not change
+# the skin economy, so it should not pause buying. Game builds and market shocks
+# still pause on their own, so a real update hidden in esports news is caught.
+ESPORTS_WORDS = ("grand final", "pick'em", "pickem", "playoff", "qualifier", "champions", "major")
+ECONOMY_WORDS = ("update", "release notes", "case", "armory", "trade", "operation", "collection", "capsule")
+
+
+def is_economy_relevant(title: str) -> bool:
+    t = title.lower()
+    if any(w in t for w in ECONOMY_WORDS):
+        return True
+    return not any(w in t for w in ESPORTS_WORDS)
+
 
 def parse_build_id(payload: dict[str, Any]) -> str | None:
     try:
@@ -84,6 +97,9 @@ class UpdateWatcher:
         self.ledger.set("last_news_gid", gid)
         if last and last != gid:
             title = newest.get("title", "CS2 announcement")
+            if not is_economy_relevant(title):
+                self.ledger.log_event("news", f"esports announcement, no pause: {title}")
+                return None
             self.ledger.log_event("update", f"announcement: {title}")
             set_pause(self.ledger, self.pause_hours, f"announcement: {title}")
             return f"CS2 announcement: {title}. Buying paused {self.pause_hours:g}h."

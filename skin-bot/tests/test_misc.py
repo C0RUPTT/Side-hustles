@@ -112,3 +112,13 @@ def test_digest_content_and_schedule(cfg, ledger):
     mark_sent(ledger, evening)
     assert not digest_due(ledger, 21, evening)
     assert digest_due(ledger, 21, datetime(2026, 12, 9, 22, tzinfo=timezone.utc))
+
+
+def test_esports_news_does_not_pause_but_economy_news_does():
+    from skinbot.updates import is_economy_relevant
+
+    assert not is_economy_relevant("The PGL Singapore Major Grand Finals")
+    assert not is_economy_relevant("Major Pick'em is live")
+    assert is_economy_relevant("Release Notes for 12/11/2026")
+    assert is_economy_relevant("Major sticker capsule now available")
+    assert is_economy_relevant("Introducing the Armory")
