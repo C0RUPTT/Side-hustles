@@ -2,15 +2,19 @@
 """Finds Reddit posts where someone wants their Overwatch gameplay reviewed,
 and sends the best ones to Discord with a starter reply.
 
-Runs on your own laptop (Reddit blocks cloud servers). It only reads public
-subreddit feeds while logged out, a few requests every 20 minutes, and never
-posts anything: you read the post, rewrite the starter in your own words, and
-comment yourself.
+Runs on your own laptop. It reads Reddit through the official API with a
+read-only app you create on your own account (Reddit blocks logged-out feeds),
+a few requests every 20 minutes, and never posts anything: you read the post,
+rewrite the starter in your own words, and comment yourself.
+
+Credentials go in ~/.config/ow-vod-finder.env (see README.md):
+  REDDIT_CLIENT_ID=...
+  REDDIT_CLIENT_SECRET=...
 
 Usage:
   python3 finder.py            # check now, send new matches to Discord
   python3 finder.py --dry-run  # print matches instead, don't mark them seen
-  python3 finder.py --file feed.xml --dry-run   # score a saved feed (testing)
+  python3 finder.py --file listing.json --dry-run   # score a saved listing (testing)
 """
 
 from __future__ import annotations
@@ -26,14 +30,15 @@ import tomllib
 import urllib.error
 import urllib.parse
 import urllib.request
-import xml.etree.ElementTree as ET
+import base64
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 SEEN_FILE = HERE / "seen.json"
-USER_AGENT = "linux:ow-vod-finder:0.1 (personal feed reader)"
+USER_AGENT = "linux:ow-vod-finder:0.2 (personal read-only lead finder)"
+ENV_FILE = Path.home() / ".config" / "ow-vod-finder.env"
 
 # Where to look. r/Competitiveoverwatch is left out on purpose: its rules ban
 # VOD-review content (see overwatch-coach/business/subreddit-rules.md).
@@ -50,7 +55,6 @@ SEARCHES = ['"vod review" overwatch', '"replay code" overwatch', "overwatch hard
 
 MAX_AGE_HOURS = 24          # older posts already have their answers
 MIN_SCORE = 5               # below this it's probably not a review request
-ATOM = {"a": "http://www.w3.org/2005/Atom"}
 
 SCOPE_HEROES = {
     "tracer": "Tracer", "sojourn": "Sojourn", "cassidy": "Cassidy", "mccree": "Cassidy", "genji": "Genji",
@@ -90,6 +94,7 @@ class Post:
     sub: str
     body: str
     published: datetime
+    comments: int | None = None
     score: int = 0
     reasons: list[str] = field(default_factory=list)
     hero: str | None = None
@@ -97,49 +102,65 @@ class Post:
     code: str | None = None
 
 
-# ---------- fetching ----------
+# ---------- fetching (official API, app-only read access) ----------
 
-def fetch(url: str) -> bytes:
-    req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
+def load_env() -> None:
+    """Reads KEY=value lines from ~/.config/ow-vod-finder.env into the environment."""
+    if not ENV_FILE.exists():
+        return
+    for line in ENV_FILE.read_text().splitlines():
+        line = line.strip()
+        if line and not line.startswith("#") and "=" in line:
+            k, v = line.split("=", 1)
+            os.environ.setdefault(k.strip(), v.strip().strip('"'))
+
+
+def get_token(client_id: str, secret: str) -> str:
+    auth = base64.b64encode(f"{client_id}:{secret}".encode()).decode()
+    req = urllib.request.Request(
+        "https://www.reddit.com/api/v1/access_token",
+        data=b"grant_type=client_credentials",
+        headers={"Authorization": f"Basic {auth}", "User-Agent": USER_AGENT},
+    )
+    with urllib.request.urlopen(req, timeout=20) as r:
+        data = json.loads(r.read())
+    if "access_token" not in data:
+        raise RuntimeError(f"Reddit refused the app login: {data}")
+    return data["access_token"]
+
+
+def fetch(url: str, token: str) -> bytes:
+    req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, "Authorization": f"Bearer {token}"})
     with urllib.request.urlopen(req, timeout=20) as r:
         return r.read()
 
 
-def feed_urls() -> list[tuple[str, str]]:
-    urls = [(f"https://www.reddit.com/r/{s}/new/.rss?limit=50", s) for s in SUBREDDITS]
+def listing_urls() -> list[str]:
+    urls = [f"https://oauth.reddit.com/r/{s}/new?limit=50&raw_json=1" for s in SUBREDDITS]
     for q in SEARCHES:
-        qs = urllib.parse.urlencode({"q": q, "sort": "new", "t": "day"})
-        urls.append((f"https://www.reddit.com/search.rss?{qs}", ""))
+        qs = urllib.parse.urlencode({"q": q, "sort": "new", "t": "day", "limit": 50, "raw_json": 1})
+        urls.append(f"https://oauth.reddit.com/search?{qs}")
     return urls
 
 
 # ---------- parsing ----------
 
-def strip_html(s: str) -> str:
-    s = re.sub(r"<[^>]+>", " ", html.unescape(s or ""))
-    return re.sub(r"\s+", " ", html.unescape(s)).strip()
-
-
-def parse_feed(xml_bytes: bytes, default_sub: str = "") -> list[Post]:
-    root = ET.fromstring(xml_bytes)
+def parse_listing(raw: bytes) -> list[Post]:
+    data = json.loads(raw)
     posts = []
-    for e in root.findall("a:entry", ATOM):
-        pid = (e.findtext("a:id", "", ATOM) or "").strip()
-        if not pid.startswith("t3_"):
-            continue  # comments or other things
-        link = e.find("a:link", ATOM)
-        url = link.get("href", "") if link is not None else ""
-        cat = e.find("a:category", ATOM)
-        sub = cat.get("term", "") if cat is not None else default_sub
-        when = e.findtext("a:published", "", ATOM) or e.findtext("a:updated", "", ATOM)
-        try:
-            published = datetime.fromisoformat(when.replace("Z", "+00:00"))
-        except ValueError:
-            published = datetime.now(timezone.utc)
-        author = (e.findtext("a:author/a:name", "", ATOM) or "").removeprefix("/u/")
+    for child in data.get("data", {}).get("children", []):
+        if child.get("kind") != "t3":
+            continue
+        d = child.get("data", {})
         posts.append(Post(
-            id=pid, title=strip_html(e.findtext("a:title", "", ATOM)), url=url, author=author,
-            sub=sub or default_sub, body=strip_html(e.findtext("a:content", "", ATOM)), published=published,
+            id=d.get("name") or f"t3_{d.get('id')}",
+            title=html.unescape(d.get("title", "")),
+            url="https://www.reddit.com" + d.get("permalink", ""),
+            author=d.get("author", ""),
+            sub=d.get("subreddit", ""),
+            body=re.sub(r"\s+", " ", html.unescape(d.get("selftext", ""))).strip(),
+            published=datetime.fromtimestamp(float(d.get("created_utc", 0)), timezone.utc),
+            comments=d.get("num_comments"),
         ))
     return posts
 
@@ -203,6 +224,10 @@ def score(p: Post) -> Post:
         s -= 4
         why.append("looks off-topic: " + ", ".join(off[:2]))
 
+    if p.comments is not None and p.comments <= 3:
+        s += 1
+        why.append(f"only {p.comments} comment(s) so far: be early")
+
     p.score, p.reasons = s, why
     return p
 
@@ -249,8 +274,9 @@ def webhook_url() -> str:
 def format_post(p: Post) -> str:
     age_h = (datetime.now(timezone.utc) - p.published).total_seconds() / 3600
     rules = SUBREDDITS.get(p.sub, "Unfamiliar sub: read its rules before commenting.")
+    n = f" · {p.comments} comments" if p.comments is not None else ""
     return (
-        f"🎯 **VOD lead** · r/{p.sub} · {age_h:.0f}h old · score {p.score}\n"
+        f"🎯 **VOD lead** · r/{p.sub} · {age_h:.0f}h old{n} · score {p.score}\n"
         f"**{p.title[:200]}** (u/{p.author})\n<{p.url}>\n"
         f"Why: {'; '.join(p.reasons)}\n"
         f"Rules: {rules}\n"
@@ -270,11 +296,11 @@ def send(webhook: str, text: str) -> bool:
         return False
 
 
-def find(feeds: list[tuple[bytes, str]], seen: dict[str, str]) -> list[Post]:
+def find(listings: list[bytes], seen: dict[str, str]) -> list[Post]:
     cutoff = datetime.now(timezone.utc) - timedelta(hours=MAX_AGE_HOURS)
     found: dict[str, Post] = {}
-    for xml_bytes, sub in feeds:
-        for p in parse_feed(xml_bytes, sub):
+    for raw in listings:
+        for p in parse_listing(raw):
             if p.id in seen or p.id in found or p.published < cutoff:
                 continue
             if p.sub.lower() == "competitiveoverwatch":
@@ -287,22 +313,33 @@ def find(feeds: list[tuple[bytes, str]], seen: dict[str, str]) -> list[Post]:
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--dry-run", action="store_true", help="print matches; don't send or mark seen")
-    ap.add_argument("--file", help="score a saved Atom feed instead of fetching")
+    ap.add_argument("--file", help="score a saved API listing (JSON) instead of fetching")
     args = ap.parse_args()
 
-    feeds: list[tuple[bytes, str]] = []
+    listings: list[bytes] = []
     if args.file:
-        feeds.append((Path(args.file).read_bytes(), ""))
+        listings.append(Path(args.file).read_bytes())
     else:
-        for url, sub in feed_urls():
+        load_env()
+        cid, secret = os.environ.get("REDDIT_CLIENT_ID"), os.environ.get("REDDIT_CLIENT_SECRET")
+        if not cid or not secret:
+            print(f"No Reddit app credentials. Put REDDIT_CLIENT_ID and REDDIT_CLIENT_SECRET in {ENV_FILE} "
+                  "(see vod-finder/README.md).", file=sys.stderr)
+            return 1
+        try:
+            token = get_token(cid, secret)
+        except (urllib.error.URLError, RuntimeError) as e:
+            print(f"Reddit login failed: {e}. Check the ID and secret in {ENV_FILE}.", file=sys.stderr)
+            return 1
+        for url in listing_urls():
             try:
-                feeds.append((fetch(url), sub))
+                listings.append(fetch(url, token))
             except (urllib.error.URLError, TimeoutError) as e:
                 print(f"skip {url}: {e}", file=sys.stderr)
-            time.sleep(3)  # be gentle
+            time.sleep(2)  # well under the API limit of 100 requests a minute
 
     seen = load_seen()
-    matches = find(feeds, seen)
+    matches = find(listings, seen)
     if args.dry_run:
         for p in matches:
             print(format_post(p), "\n")
@@ -322,8 +359,8 @@ def main() -> int:
     # Mark low scorers seen too, so they aren't re-scored every run. Matches
     # past the first 5 stay unseen and go out next run.
     waiting = {p.id for p in matches}
-    for xml_bytes, sub in feeds:
-        for p in parse_feed(xml_bytes, sub):
+    for raw in listings:
+        for p in parse_listing(raw):
             if p.id not in waiting:
                 seen.setdefault(p.id, now)
     save_seen(seen)
