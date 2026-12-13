@@ -1,7 +1,0 @@
-[Unit]
-Description=Find Overwatch VOD-review posts on Reddit
-
-[Service]
-Type=oneshot
-WorkingDirectory=%h/Side-hustles/vod-finder
-ExecStart=/usr/bin/python3 %h/Side-hustles/vod-finder/finder.py

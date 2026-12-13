@@ -26,17 +26,15 @@ about 9 small requests per run, 3 seconds apart.
 Posts older than 24 hours are skipped. At most 5 leads go out per run. Each post is sent once.
 
 ## Set up (on the laptop)
+From inside the repo folder:
 ```
-cd ~/Side-hustles && git pull
-python3 vod-finder/finder.py --dry-run          # see what it would send right now
-mkdir -p ~/.config/systemd/user
-cp vod-finder/ow-vod-finder.service vod-finder/ow-vod-finder.timer ~/.config/systemd/user/
-systemctl --user daemon-reload
-systemctl --user enable --now ow-vod-finder.timer
+git pull
+python3 vod-finder/finder.py --dry-run   # see what it would send right now
+bash vod-finder/install.sh               # run it every 20 minutes
 ```
 It uses the skin bot's Discord webhook. To send leads to their own channel instead, make a new webhook in
-Discord (channel settings → Integrations → Webhooks) and add this line under `[Service]` in the
-`.service` file: `Environment=VOD_DISCORD_WEBHOOK=<url>`.
+Discord (channel settings → Integrations → Webhooks) and add this line under `[Service]` in
+`~/.config/systemd/user/ow-vod-finder.service`: `Environment=VOD_DISCORD_WEBHOOK=<url>`.
 
 Check it: `systemctl --user list-timers | grep vod` and `journalctl --user -u ow-vod-finder -n 20`.
 Stop it: `systemctl --user disable --now ow-vod-finder.timer`.
