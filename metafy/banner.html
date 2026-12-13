@@ -1,0 +1,46 @@
+<!DOCTYPE html><html><head><meta charset="utf-8"><style>
+*{margin:0;padding:0;box-sizing:border-box}
+body{width:1920px;height:800px;background:#0d1117;font-family:"Inter","Helvetica Neue",Arial,sans-serif;color:#f4f6fa;overflow:hidden;position:relative}
+.glow{position:absolute;inset:0;background:radial-gradient(900px 520px at 78% 50%,rgba(255,156,26,.16),transparent 70%),radial-gradient(700px 500px at 8% 110%,rgba(80,140,255,.10),transparent 70%)}
+.grid{position:absolute;inset:0;background-image:linear-gradient(rgba(255,255,255,.035) 1px,transparent 1px),linear-gradient(90deg,rgba(255,255,255,.035) 1px,transparent 1px);background-size:64px 64px}
+.left{position:absolute;left:110px;top:0;bottom:0;width:860px;display:flex;flex-direction:column;justify-content:center}
+.tag{font-size:26px;font-weight:700;letter-spacing:.18em;color:#ff9c1a;text-transform:uppercase;margin-bottom:26px}
+h1{font-size:104px;line-height:1.0;font-weight:900;letter-spacing:-.02em}
+h1 span{color:#ff9c1a}
+.sub{font-size:34px;line-height:1.4;color:#b9c2d0;margin-top:30px;max-width:780px}
+.chips{display:flex;gap:14px;margin-top:40px}
+.chip{font-size:26px;font-weight:700;padding:12px 24px;border-radius:999px;border:2px solid #2a3140;background:#151b25}
+.panel{position:absolute;right:110px;top:150px;width:760px;height:500px;border-radius:22px;background:#141a24;border:2px solid #252d3b;box-shadow:0 30px 80px rgba(0,0,0,.5);padding:40px 44px}
+.ph{display:flex;justify-content:space-between;font-size:24px;color:#8792a4;font-weight:600}
+.ph b{color:#f4f6fa}
+.bar{position:relative;height:16px;background:#232b39;border-radius:8px;margin:44px 0 18px}
+.fill{position:absolute;left:0;top:0;bottom:0;width:100%;border-radius:8px;background:linear-gradient(90deg,#2b3a55,#3a4f74)}
+.m{position:absolute;top:50%;width:30px;height:30px;margin:-15px 0 0 -15px;border-radius:50%;background:#ff4d5e;border:4px solid #141a24;box-shadow:0 0 0 2px #ff4d5e}
+.ticks{display:flex;justify-content:space-between;font-size:20px;color:#5f6a7d;font-weight:600}
+.rows{margin-top:34px;display:flex;flex-direction:column;gap:16px}
+.row{display:flex;align-items:center;gap:20px;font-size:27px;padding:14px 18px;border-radius:12px;background:#1a2130}
+.t{font-family:"JetBrains Mono",Menlo,monospace;font-weight:800;color:#ff4d5e;min-width:84px}
+.row.focus{background:rgba(255,156,26,.12);border:2px solid rgba(255,156,26,.55)}
+.row.focus .t{color:#ff9c1a}
+</style></head><body>
+<div class="glow"></div><div class="grid"></div>
+<div class="left">
+  <div class="tag">Overwatch DPS VOD review</div>
+  <h1>Every death,<br><span>timestamped.</span></h1>
+  <div class="sub">I go through your replay death by death and give you the one fix that matters most.</div>
+  <div class="chips"><div class="chip">Tracer</div><div class="chip">Sojourn</div><div class="chip">Cassidy</div><div class="chip">Genji</div></div>
+</div>
+<div class="panel">
+  <div class="ph"><span>REPLAY · <b>9 deaths</b></span><span>Your focus: <b>escape timing</b></span></div>
+  <div class="bar"><div class="fill"></div>
+    <div class="m" style="left:13%"></div><div class="m" style="left:24%"></div><div class="m" style="left:37%"></div>
+    <div class="m" style="left:45%"></div><div class="m" style="left:58%"></div><div class="m" style="left:66%"></div>
+    <div class="m" style="left:79%"></div><div class="m" style="left:86%"></div><div class="m" style="left:94%"></div></div>
+  <div class="ticks"><span>0:00</span><span>3:00</span><span>6:00</span><span>9:00</span><span>12:00</span></div>
+  <div class="rows">
+    <div class="row focus"><span class="t">2:09</span>Slid in, nothing left to get out</div>
+    <div class="row"><span class="t">4:51</span>Reloaded in the open</div>
+    <div class="row"><span class="t">7:30</span>Held ult 40 s, died with it</div>
+  </div>
+</div>
+</body></html>
