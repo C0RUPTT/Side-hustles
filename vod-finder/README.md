@@ -1,7 +1,7 @@
 # Overwatch VOD lead finder
 
-Checks Reddit every 20 minutes for people asking for gameplay reviews, scores each post, and sends the best
-ones to Discord with a starter reply. **It never posts anything.** You open the link, rewrite the starter
+Finds Reddit posts where people ask for gameplay reviews, scores each one, and shows a starter reply for
+the best ones. **It never posts anything.** You open the link, rewrite the starter
 in your own words (r/OverwatchUniversity removes AI-written text), add one thing from their post, and comment.
 
 **Use the browser script (`vod-leads.user.js`).** As of Dec 2026 Reddit sends every request that doesn't come
@@ -29,9 +29,9 @@ To update after a `git pull`: copy the file again and paste it over the old scri
 ## What it looks at
 - Subreddits: r/OverwatchUniversity, r/TracerMains, r/SojournMains, r/Cassidymains, r/GenjiMains, r/Overwatch.
   r/Competitiveoverwatch is skipped (its rules ban VOD-review content).
-- Reddit-wide searches: "vod review" overwatch, "replay code" overwatch, overwatch hardstuck help.
+- `finder.py` (when it can run) also searches all of Reddit for "vod review" overwatch and similar.
 
-## How it scores (score 5+ gets sent)
+## How it scores (5+ is a lead)
 | Signal | Points |
 |---|---|
 | Asks for help (vod, review, hardstuck, what am I doing wrong, feedback…) | +2 each, max +6 |
