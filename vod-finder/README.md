@@ -4,9 +4,27 @@ Checks Reddit every 20 minutes for people asking for gameplay reviews, scores ea
 ones to Discord with a starter reply. **It never posts anything.** You open the link, rewrite the starter
 in your own words (r/OverwatchUniversity removes AI-written text), add one thing from their post, and comment.
 
-Runs on your laptop. It reads Reddit through the official API, using a free read-only app on your own
-Reddit account (Reddit blocks logged-out feeds). About 9 requests per run, 2 seconds apart, far under
-Reddit's limit of 100 a minute. It can't post, vote or message: the app only gets read access.
+**Use the browser script (`vod-leads.user.js`).** As of Dec 2026 Reddit sends every request that doesn't come
+from a logged-in browser to its login page (logged-out feeds, private feed keys), and new API apps are
+blocked ("max clients reached"). So the background `finder.py` can't read Reddit right now; it's kept in
+case API access opens up again.
+
+The browser script runs only in your own logged-in Brave, on pages you open. On your `vodleads` custom feed
+it badges every post: green with a starter reply and a copy button for leads, faded for the rest. It
+fetches the text of likely posts one per second. It never posts, votes or messages.
+
+## Install the browser script (once)
+1. In Brave, install the **Violentmonkey** extension from the Chrome Web Store.
+2. Open `brave://extensions` → Violentmonkey → Details → turn on **Allow user scripts** (if the switch is there).
+3. On the laptop: `kate ~/bots/Side-hustles/vod-finder/vod-leads.user.js`, then Ctrl+A, Ctrl+C.
+4. Violentmonkey icon → **+** (create a new script) → select all, paste over the template → **Save & Close**.
+
+## Use it
+Open `https://old.reddit.com/user/Ok-Succotash-4399/m/vodleads/new/` (bookmark it). Wait a few seconds for the
+badges. For each green one: open it, rewrite the starter in your own words, add one thing from their post,
+comment. It also works when you browse the 6 subs directly on old.reddit.com.
+
+To update after a `git pull`: copy the file again and paste it over the old script in Violentmonkey.
 
 ## What it looks at
 - Subreddits: r/OverwatchUniversity, r/TracerMains, r/SojournMains, r/Cassidymains, r/GenjiMains, r/Overwatch.
@@ -25,46 +43,8 @@ Reddit's limit of 100 a minute. It can't post, vote or message: the app only get
 | Off-topic words (skin, meme, LFG, highlight…) | −4 |
 | 3 or fewer comments so far (be early) | +1 |
 
-Posts older than 24 hours are skipped. At most 5 leads go out per run. Each post is sent once.
-
-## Set up (on the laptop)
-
-**1. Create a Reddit app (about 3 minutes).** Logged in to Reddit, open reddit.com/prefs/apps and click
-"create another app" at the bottom.
-- name: `ow-vod-finder`
-- type: **script**
-- description: personal read-only tool that finds posts asking for Overwatch reviews
-- redirect uri: `http://localhost:8080` (required by the form, not used)
-
-If Reddit first asks you to accept its developer terms or fill out an API access request, do that and say
-it's personal, read-only and non-commercial. After you click "create app", the **client ID** is the short
-string under the app name and the **secret** is next to "secret".
-
-**2. Save them on the laptop** (only you can read this file):
-```
-nano ~/.config/ow-vod-finder.env
-```
-Put in these two lines with your values, then save (Ctrl+O, Enter, Ctrl+X):
-```
-REDDIT_CLIENT_ID=your_client_id
-REDDIT_CLIENT_SECRET=your_secret
-```
-Then: `chmod 600 ~/.config/ow-vod-finder.env`
-
-**3. Test and install**, from inside the repo folder:
-```
-git pull
-python3 vod-finder/finder.py --dry-run   # see what it would send right now
-bash vod-finder/install.sh               # run it every 20 minutes
-```
-
-It uses the skin bot's Discord webhook. To send leads to their own channel instead, make a new webhook in
-Discord (channel settings → Integrations → Webhooks) and add this line under `[Service]` in
-`~/.config/systemd/user/ow-vod-finder.service`: `Environment=VOD_DISCORD_WEBHOOK=<url>`.
-
-Check it: `systemctl --user list-timers | grep vod` and `journalctl --user -u ow-vod-finder -n 20`.
-Stop it: `systemctl --user disable --now ow-vod-finder.timer`.
+Posts older than 24 hours are faded out.
 
 ## Tuning
-Edit the lists at the top of `finder.py`: `SUBREDDITS`, `SEARCHES`, `MIN_SCORE`, `HERO_TIPS`.
+Edit the lists at the top of `vod-leads.user.js` (and `finder.py` to keep them in step): `MIN_SCORE`, `TIPS`, the word lists.
 Tests: `python3 -m pytest -q vod-finder/tests`.
