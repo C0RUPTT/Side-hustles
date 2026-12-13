@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         OW VOD lead finder
 // @namespace    side-hustles
-// @version      0.5
+// @version      0.6
 // @description  Scores posts on your vodleads feed for "review my gameplay" requests and adds a starter reply. Never posts.
 // @match        https://old.reddit.com/user/*/m/*
 // @match        https://old.reddit.com/r/OverwatchUniversity/*
@@ -24,7 +24,7 @@
 
   const MIN_SCORE = 5;
   const MAX_AGE_H = 24;
-  const MAX_EXTRA_PAGES = 4;   // loads up to 5 pages of 100 posts, stopping at 24h old
+  const MAX_EXTRA_PAGES = 9;   // loads up to 10 pages of 100 posts, stopping at 24h old
   // Reddit answers "429 Too Many Requests" if a browser asks too fast, so:
   const TEXT_DELAY_MS = 4000;  // one post text every 4 seconds
   const MAX_TEXT_FETCHES = 20; // at most 20 post texts per page load
@@ -213,12 +213,23 @@
   }
   const setStatus = (t) => { status.innerHTML = `<b>🎯 ${leads.length} VOD lead(s)</b> · ${t}`; };
 
+  // Ads and pinned posts can be months old and sit anywhere in the list, so
+  // they must not count as "we've reached old posts".
+  const isRegular = (t) => !t.classList.contains("promoted") && !t.classList.contains("stickied") &&
+    t.getAttribute("data-promoted") !== "true" && !t.querySelector(".promoted-tag, .sponsored-tagline");
+  let checked = 0;
+
   async function process(things) {
     const now = Date.now();
-    let reachedOld = false;
-    for (const t of things) {
+    const regular = things.filter(isRegular);
+    things.filter((t) => !isRegular(t)).forEach((t) => { t.style.opacity = "0.25"; });
+    // Newest first, so the page has reached old posts only if its LAST regular post is old.
+    const last = regular[regular.length - 1];
+    const reachedOld = !last || toPost(last, now).ageH > MAX_AGE_H;
+    for (const t of regular) {
       const p = toPost(t, now);
-      if (p.ageH > MAX_AGE_H) { reachedOld = true; t.style.opacity = "0.35"; continue; }
+      if (p.ageH > MAX_AGE_H) { t.style.opacity = "0.35"; continue; }
+      checked++;
       if (p.sub === "competitiveoverwatch") { t.style.opacity = "0.35"; continue; }
       score(p);
       // Only fetch the text of posts whose title already shows a real signal
@@ -231,7 +242,7 @@
       }
       badge(p.el, p);
       if (p.score >= MIN_SCORE) addLead(p);
-      setStatus("checking posts…");
+      setStatus(`checking posts… (${checked} so far)`);
     }
     return reachedOld;
   }
@@ -264,7 +275,7 @@
     let next = (document.querySelector(".next-button a") || {}).href;
     let pages = 0, stopped = false;
     while (!reachedOld && next && pages < MAX_EXTRA_PAGES) {
-      setStatus(`loading page ${pages + 2}…`);
+      setStatus(`${checked} posts checked · loading page ${pages + 2}…`);
       await sleep(PAGE_DELAY_MS);
       const res = await loadNext(next);
       if (!res) { stopped = true; break; }
@@ -276,9 +287,10 @@
       const mins = Math.ceil((parseInt(localStorage.getItem(COOL_KEY), 10) - Date.now()) / 60000);
       setStatus(`Reddit asked to slow down: titles only for the next ${mins} min. Yellow = open it to judge.`);
     } else if (stopped || (!reachedOld && next)) {
-      setStatus("stopped before 24h: refresh in a while to check more.");
+      setStatus(`${checked} posts checked over ${pages + 1} page(s), but not all of the last ${MAX_AGE_H}h yet. ` +
+        "Click next at the bottom to check older ones.");
     } else {
-      setStatus(`done: checked everything from the last ${MAX_AGE_H}h. Refresh later for new posts.`);
+      setStatus(`done: ${checked} posts from the last ${MAX_AGE_H}h checked over ${pages + 1} page(s). Refresh later for new posts.`);
     }
   }
 
