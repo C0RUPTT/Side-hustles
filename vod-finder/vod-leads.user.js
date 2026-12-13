@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         OW VOD lead finder
 // @namespace    side-hustles
-// @version      0.3
+// @version      0.4
 // @description  Scores posts on your vodleads feed for "review my gameplay" requests and adds a starter reply. Never posts.
 // @match        https://old.reddit.com/user/*/m/*
 // @match        https://old.reddit.com/r/OverwatchUniversity/*
@@ -24,6 +24,7 @@
 
   const MIN_SCORE = 5;
   const MAX_AGE_H = 24;
+  const MAX_EXTRA_PAGES = 4;   // loads up to 5 pages of 100 posts, stopping at 24h old
 
   const RULES = {
     overwatchuniversity: "Free-review comment OK on VOD posts. No Metafy link. Own words only.",
@@ -129,10 +130,8 @@
     (thing.querySelector(".entry") || thing).appendChild(box);
   }
 
-  async function run() {
-    const things = [...document.querySelectorAll("#siteTable > .thing.link")];
-    const now = Date.now();
-    const posts = things.map((t) => ({
+  function toPost(t, now) {
+    return {
       el: t,
       title: (t.querySelector("a.title") || {}).textContent || "",
       permalink: t.getAttribute("data-permalink") || "",
@@ -141,9 +140,56 @@
       comments: parseInt(t.getAttribute("data-comments-count") || "0", 10),
       ageH: (now - parseInt(t.getAttribute("data-timestamp") || `${now}`, 10)) / 3.6e6,
       body: "",
-    }));
-    for (const p of posts) {
-      if (p.ageH > MAX_AGE_H || p.sub === "competitiveoverwatch") { p.el.style.opacity = "0.35"; continue; }
+    };
+  }
+
+  // Summary bar at the top: every lead found so far, newest first, with links.
+  let bar, list, status;
+  const leads = [];
+  function makeBar() {
+    bar = document.createElement("div");
+    bar.style.cssText = "position:sticky;top:0;z-index:999;background:#fff;border:2px solid #2e9b4f;border-radius:6px;" +
+      "padding:8px 10px;margin:6px 0;font-size:13px;max-height:40vh;overflow:auto;";
+    status = document.createElement("div");
+    const toggle = document.createElement("button");
+    toggle.textContent = "Show only leads";
+    toggle.style.cssText = "margin-left:8px;cursor:pointer;";
+    let only = false;
+    toggle.onclick = () => {
+      only = !only;
+      toggle.textContent = only ? "Show everything" : "Show only leads";
+      document.querySelectorAll("#siteTable > .thing.link").forEach((t) => {
+        t.style.display = only && !t.dataset.vodLead ? "none" : "";
+      });
+    };
+    const head = document.createElement("div");
+    head.append(status, toggle);
+    head.style.cssText = "display:flex;align-items:center;";
+    list = document.createElement("ol");
+    list.style.cssText = "margin:6px 0 0 18px;";
+    bar.append(head, list);
+    const table = document.getElementById("siteTable");
+    table.parentNode.insertBefore(bar, table);
+  }
+  function addLead(p) {
+    p.el.dataset.vodLead = "1";
+    leads.push(p);
+    const li = document.createElement("li");
+    li.innerHTML = `<a href="${p.permalink}" target="_blank"></a> <span style="color:#666"></span>`;
+    li.querySelector("a").textContent = p.title;
+    li.querySelector("span").textContent = ` r/${p.subName} · ${p.ageH.toFixed(0)}h · ${p.comments} comments · score ${p.score}`;
+    li.onclick = () => p.el.scrollIntoView({ behavior: "smooth", block: "center" });
+    list.appendChild(li);
+  }
+  const setStatus = (t) => { status.innerHTML = `<b>🎯 ${leads.length} VOD lead(s)</b> · ${t}`; };
+
+  async function process(things) {
+    const now = Date.now();
+    let reachedOld = false;
+    for (const t of things) {
+      const p = toPost(t, now);
+      if (p.ageH > MAX_AGE_H) { reachedOld = true; t.style.opacity = "0.35"; continue; }
+      if (p.sub === "competitiveoverwatch") { t.style.opacity = "0.35"; continue; }
       score(p);
       // Only fetch the text of posts that could still become a lead.
       if (p.score >= MIN_SCORE - 4 && p.permalink && t_isSelf(p.el)) {
@@ -152,7 +198,47 @@
         await sleep(1000);
       }
       badge(p.el, p);
+      if (p.score >= MIN_SCORE) addLead(p);
+      setStatus("checking posts…");
     }
+    return reachedOld;
+  }
+
+  // Loads the next page in the background and adds its posts to this one.
+  async function loadNext(url) {
+    const r = await fetch(url, { credentials: "include" });
+    if (!r.ok) return null;
+    const doc = new DOMParser().parseFromString(await r.text(), "text/html");
+    const things = [...doc.querySelectorAll("#siteTable > .thing.link")];
+    const table = document.getElementById("siteTable");
+    const added = things.map((t) => table.insertBefore(document.importNode(t, true), table.querySelector(".nav-buttons")));
+    const next = doc.querySelector(".next-button a");
+    return { things: added, next: next ? next.href : null };
+  }
+
+  async function run() {
+    // Show 100 posts per page instead of 25.
+    const url = new URL(location.href);
+    if (!url.searchParams.has("limit") && !url.pathname.includes("/comments/")) {
+      url.searchParams.set("limit", "100");
+      location.replace(url.toString());
+      return;
+    }
+    makeBar();
+    setStatus("checking posts…");
+    let reachedOld = await process([...document.querySelectorAll("#siteTable > .thing.link")]);
+    let next = (document.querySelector(".next-button a") || {}).href;
+    let pages = 0;
+    while (!reachedOld && next && pages < MAX_EXTRA_PAGES) {
+      setStatus(`loading page ${pages + 2}…`);
+      await sleep(2000);
+      const res = await loadNext(next);
+      if (!res) break;
+      reachedOld = await process(res.things);
+      next = res.next;
+      pages++;
+    }
+    setStatus(`done: checked everything from the last ${MAX_AGE_H}h. Refresh later for new posts.`);
   }
 
   function t_isSelf(el) {

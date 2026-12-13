@@ -20,7 +20,8 @@ fetches the text of likely posts one per second. It never posts, votes or messag
 4. Violentmonkey icon → **+** (create a new script) → select all, paste over the template → **Save & Close**.
 
 ## Use it
-Open `https://old.reddit.com/user/Ok-Succotash-4399/m/vodleads/new/` (bookmark it). Wait a few seconds for the
+Open `https://old.reddit.com/user/Ok-Succotash-4399/m/vodleads/new/` (bookmark it). It switches to 100 posts per page,
+loads more pages on its own until posts are over 24h old, and lists every lead in a box at the top. Wait for the
 badges. For each green one: open it, rewrite the starter in your own words, add one thing from their post,
 comment. It also works when you browse the 6 subs directly on old.reddit.com.
 
