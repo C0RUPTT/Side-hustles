@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         OW VOD lead finder
 // @namespace    side-hustles
-// @version      0.4
+// @version      0.5
 // @description  Scores posts on your vodleads feed for "review my gameplay" requests and adds a starter reply. Never posts.
 // @match        https://old.reddit.com/user/*/m/*
 // @match        https://old.reddit.com/r/OverwatchUniversity/*
@@ -25,6 +25,13 @@
   const MIN_SCORE = 5;
   const MAX_AGE_H = 24;
   const MAX_EXTRA_PAGES = 4;   // loads up to 5 pages of 100 posts, stopping at 24h old
+  // Reddit answers "429 Too Many Requests" if a browser asks too fast, so:
+  const TEXT_DELAY_MS = 4000;  // one post text every 4 seconds
+  const MAX_TEXT_FETCHES = 20; // at most 20 post texts per page load
+  const PAGE_DELAY_MS = 6000;  // 6 seconds between extra pages
+  const COOLDOWN_MIN = 30;     // after a 429, no extra requests for 30 minutes
+  const CACHE_KEY = "vodleads-text-cache";
+  const COOL_KEY = "vodleads-cooldown-until";
 
   const RULES = {
     overwatchuniversity: "Free-review comment OK on VOD posts. No Metafy link. Own words only.",
@@ -96,22 +103,45 @@
 
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
+  // Post texts are remembered for 2 days, so refreshing the page doesn't ask Reddit again.
+  const cache = (() => { try { return JSON.parse(localStorage.getItem(CACHE_KEY) || "{}"); } catch (e) { return {}; } })();
+  function saveCache() {
+    const cutoff = Date.now() - 48 * 3.6e6;
+    for (const k in cache) if (cache[k].t < cutoff) delete cache[k];
+    try { localStorage.setItem(CACHE_KEY, JSON.stringify(cache)); } catch (e) { /* full: ignore */ }
+  }
+  const coolingDown = () => Date.now() < parseInt(localStorage.getItem(COOL_KEY) || "0", 10);
+  function startCooldown() { localStorage.setItem(COOL_KEY, String(Date.now() + COOLDOWN_MIN * 60000)); }
+  let fetches = 0;
+
+  // Returns the post text, or null if it wasn't fetched (limit reached or cooling down).
   async function fetchBody(permalink) {
+    if (cache[permalink]) return cache[permalink].body;
+    if (coolingDown() || fetches >= MAX_TEXT_FETCHES) return null;
+    fetches++;
     try {
       const r = await fetch(`${permalink}.json?raw_json=1&limit=1`, { credentials: "include" });
-      if (!r.ok) return "";
+      if (r.status === 429) { startCooldown(); return null; }
+      if (!r.ok) return null;
       const j = await r.json();
-      return j[0].data.children[0].data.selftext || "";
-    } catch (e) { return ""; }
+      const body = j[0].data.children[0].data.selftext || "";
+      cache[permalink] = { body, t: Date.now() };
+      saveCache();
+      await sleep(TEXT_DELAY_MS);
+      return body;
+    } catch (e) { return null; }
   }
 
   function badge(thing, p) {
     const lead = p.score >= MIN_SCORE;
     const box = document.createElement("div");
     box.style.cssText = `margin:4px 0 6px;padding:6px 8px;border-radius:6px;font-size:12px;line-height:1.4;` +
-      (lead ? "background:#e8f7ec;border:1px solid #2e9b4f;" : "background:#f4f4f4;border:1px solid #ddd;color:#777;");
+      (lead ? "background:#e8f7ec;border:1px solid #2e9b4f;"
+        : p.unchecked ? "background:#fff8e1;border:1px solid #e0b100;" : "background:#f4f4f4;border:1px solid #ddd;color:#777;");
     const head = document.createElement("div");
-    head.innerHTML = `<b>${lead ? "🎯 VOD lead" : "not a lead"}</b> · score ${p.score} · ${p.why.join("; ") || "no signals"}`;
+    const note = p.unchecked ? " · (post text not checked yet: open it to judge)" : "";
+    head.innerHTML = `<b>${lead ? "🎯 VOD lead" : p.unchecked ? "maybe" : "not a lead"}</b> · score ${p.score} · ` +
+      `${p.why.join("; ") || "no signals"}${note}`;
     box.appendChild(head);
     if (lead) {
       const rules = document.createElement("div");
@@ -124,7 +154,7 @@
       btn.style.cssText = "margin-top:4px;cursor:pointer;";
       btn.onclick = (e) => { e.preventDefault(); navigator.clipboard.writeText(starter(p)); btn.textContent = "Copied ✓"; };
       box.append(rules, text, btn);
-    } else {
+    } else if (!p.unchecked) {
       thing.style.opacity = "0.45";
     }
     (thing.querySelector(".entry") || thing).appendChild(box);
@@ -191,11 +221,13 @@
       if (p.ageH > MAX_AGE_H) { reachedOld = true; t.style.opacity = "0.35"; continue; }
       if (p.sub === "competitiveoverwatch") { t.style.opacity = "0.35"; continue; }
       score(p);
-      // Only fetch the text of posts that could still become a lead.
-      if (p.score >= MIN_SCORE - 4 && p.permalink && t_isSelf(p.el)) {
-        p.body = await fetchBody(p.permalink);
-        score(p);
-        await sleep(1000);
+      // Only fetch the text of posts whose title already shows a real signal
+      // (help words, hero, rank: not just "few comments").
+      const titleScore = p.score - (p.comments <= 3 ? 1 : 0);
+      if (titleScore >= 2 && titleScore < MIN_SCORE + 3 && p.permalink && t_isSelf(p.el)) {
+        const body = await fetchBody(p.permalink);
+        if (body === null) p.unchecked = true;
+        else { p.body = body; score(p); }
       }
       badge(p.el, p);
       if (p.score >= MIN_SCORE) addLead(p);
@@ -206,7 +238,9 @@
 
   // Loads the next page in the background and adds its posts to this one.
   async function loadNext(url) {
+    if (coolingDown()) return null;
     const r = await fetch(url, { credentials: "include" });
+    if (r.status === 429) { startCooldown(); return null; }
     if (!r.ok) return null;
     const doc = new DOMParser().parseFromString(await r.text(), "text/html");
     const things = [...doc.querySelectorAll("#siteTable > .thing.link")];
@@ -228,17 +262,24 @@
     setStatus("checking posts…");
     let reachedOld = await process([...document.querySelectorAll("#siteTable > .thing.link")]);
     let next = (document.querySelector(".next-button a") || {}).href;
-    let pages = 0;
+    let pages = 0, stopped = false;
     while (!reachedOld && next && pages < MAX_EXTRA_PAGES) {
       setStatus(`loading page ${pages + 2}…`);
-      await sleep(2000);
+      await sleep(PAGE_DELAY_MS);
       const res = await loadNext(next);
-      if (!res) break;
+      if (!res) { stopped = true; break; }
       reachedOld = await process(res.things);
       next = res.next;
       pages++;
     }
-    setStatus(`done: checked everything from the last ${MAX_AGE_H}h. Refresh later for new posts.`);
+    if (coolingDown()) {
+      const mins = Math.ceil((parseInt(localStorage.getItem(COOL_KEY), 10) - Date.now()) / 60000);
+      setStatus(`Reddit asked to slow down: titles only for the next ${mins} min. Yellow = open it to judge.`);
+    } else if (stopped || (!reachedOld && next)) {
+      setStatus("stopped before 24h: refresh in a while to check more.");
+    } else {
+      setStatus(`done: checked everything from the last ${MAX_AGE_H}h. Refresh later for new posts.`);
+    }
   }
 
   function t_isSelf(el) {
