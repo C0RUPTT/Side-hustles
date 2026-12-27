@@ -182,3 +182,15 @@ def test_draft_reads_columns_in_order(tmp_path):
     regions = json.loads(pdf_fixer.draft.build(src, tmp_path / "d").read_text())["pages"][0]
     assert [r["note"].split()[0] for r in regions] == ["left", "right"]
     lay(tmp_path, src, *regions)
+
+
+def test_layers_and_font_maps_are_completed():
+    with pikepdf.new() as pdf:
+        pdf.add_blank_page()
+        pdf.Root.StructTreeRoot = Dictionary(Type=Name.StructTreeRoot, K=Array())
+        pdf.Root.OCProperties = Dictionary(OCGs=Array(), D=Dictionary())
+        pdf.Root.F = pdf.make_indirect(Dictionary(Type=Name.Font, Subtype=Name.CIDFontType2,
+                                                  FontDescriptor=Dictionary(FontFile2=pdf.make_stream(b""))))
+        pdf_fixer.repair(pdf, "T", "en-US")
+        assert str(pdf.Root.OCProperties.D.Name) == "Layers 1"
+        assert pdf.Root.F.CIDToGIDMap == Name.Identity

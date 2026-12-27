@@ -25,7 +25,7 @@ from pathlib import Path
 import pikepdf
 import pypdfium2 as pdfium
 import pypdfium2.raw as pdfium_c
-from pikepdf import Name, String
+from pikepdf import Dictionary, Name, String
 from PIL import ImageChops
 
 import draft
@@ -218,6 +218,18 @@ def repair(pdf, title, lang):
                 uri = a.get("/A", {}).get("/URI")
                 a.Contents = String(f"Link to {uri}" if uri is not None else "Link within this document")
                 done["links described"] += 1
+    layers = pdf.Root.get("/OCProperties", Dictionary())
+    for i, config in enumerate([layers.get("/D")] + list(layers.get("/Configs", []))):
+        if config is not None and not str(config.get("/Name", "")):
+            config.Name = String(f"Layers {i + 1}")
+            done["layer lists named"] += 1
+    every = [f for f in pdf.objects if isinstance(f, Dictionary)]
+    every += [d for f in every for d in f.get("/DescendantFonts", [])]
+    for font in every:
+        if isinstance(font, Dictionary) and font.get("/Subtype") == Name.CIDFontType2 and "/CIDToGIDMap" not in font \
+                and "/FontFile2" in font.get("/FontDescriptor", {}):
+            font.CIDToGIDMap = Name.Identity  # what viewers already assume when it is missing
+            done["font maps added"] += 1
     for f in form_fields(pdf):
         clean = " ".join(str(f.get("/TU", "")).split())
         if clean and clean != str(f.TU):
