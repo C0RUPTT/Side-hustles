@@ -1,3 +1,8 @@
 # 2.5.25 is the newest release we tested that still writes tagged PDFs; 2.7.0 no longer does.
 opendataloader-pdf==2.5.25
 pikepdf>=10,<11
+pdfplumber>=0.11,<0.12
+pypdfium2>=5,<6
+pillow
+ocrmypdf>=17
+pytest
