@@ -194,3 +194,9 @@ def test_layers_and_font_maps_are_completed():
         pdf_fixer.repair(pdf, "T", "en-US")
         assert str(pdf.Root.OCProperties.D.Name) == "Layers 1"
         assert pdf.Root.F.CIDToGIDMap == Name.Identity
+
+
+def test_bullet_is_found_past_a_wrapped_line_further_left(tmp_path):
+    src = make(tmp_path / "b.pdf", (60, 700, "*"), (75, 700, "Clackamas"), (55, 686, "      County"))
+    out = lay(tmp_path, src, reg("LI", 50, 85, 200, 115))
+    assert review.collect(out)[0]["text"].split() == ["\u2022", "Clackamas", "County"]

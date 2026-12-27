@@ -238,7 +238,8 @@ def tag(source, layout, target, tmp):
                 if kind == "LI":
                     lst = lst if lst is not None else new("L", root, page)
                     item = new("LI", lst, page)
-                    first = min(ns, key=lambda n: found[n][1])
+                    top = min((found[n][2] for n in ns if found[n][0]), default=0)
+                    first = min((n for n in ns if found[n][0] and found[n][2] < top + 5), default=ns[0], key=lambda n: found[n][1])
                     if len(ns) > 1 and is_bullet(found[first][5].strip(), found[first][6]):
                         label = new("Lbl", item, page)
                         label.ActualText = String("\u2022")  # symbol fonts read as stray letters
