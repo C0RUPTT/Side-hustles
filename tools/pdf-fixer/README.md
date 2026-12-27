@@ -12,7 +12,8 @@ python pdf_fixer.py apply  fixed/rates_fixed.pdf rates_fixed_decisions.json
 ```
 
 1. **check** runs veraPDF plus our own checks for things it misses: useless image descriptions
-   ("image 12"), jumbled reading order, scans, unlabelled form fields, tables without headers.
+   ("image 12"), jumbled reading order, scans, unlabelled form fields, tables without headers,
+   and words that run together when read aloud.
 2. **fix** tags the file and repairs what is safe to repair. Originals are never changed, and the
    result is thrown away if any page looks different or any text changed.
    - `--retag` replaces bad existing tags. Compare both ways: good existing tags are worth keeping.
@@ -31,6 +32,7 @@ Passing every machine check does not prove a PDF is accessible, so never promise
 "fully compliant".
 
 ## Known gaps
+- Words can still run together in tables of contents made of links; check reports them.
 - Other missing fonts (ZapfDingbats, Arial Narrow and so on), and fonts with no text mapping, are
   reported but not fixed.
 - When existing tags are kept, text they left out is reported but not placed. Use `--retag`.

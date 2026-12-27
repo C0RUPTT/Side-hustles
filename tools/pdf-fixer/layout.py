@@ -107,15 +107,17 @@ def inside(box, x, y):
 def assign(found, regions):
     """Which region holds each piece of the page: ({number: region}, [numbers of text in no region])."""
     owner, missed = {}, []
-    for n, (has_text, x0, top, x1, bottom, _, _) in found.items():
+    for n, (has_text, x0, top, x1, bottom, text, _) in found.items():
         x, y = (x0 + x1) / 2, (top + bottom) / 2
         hits = [r for r, reg in enumerate(regions) if inside(reg["box"], x, y)]
         best = min(hits, default=None, key=lambda r: (regions[r]["box"][2] - regions[r]["box"][0]) * (regions[r]["box"][3] - regions[r]["box"][1]))
         if best is None:
             if has_text:
                 missed.append(n)
-        elif regions[best]["type"] == "Figure" or (has_text and regions[best]["type"] != "Artifact"):
-            owner[n] = best
+        elif regions[best]["type"] == "Figure" or (text and regions[best]["type"] != "Artifact"):
+            owner[n] = best  # spaces drawn on their own count too, or words run together
+    real = {r for n, r in owner.items() if found[n][0] or regions[r]["type"] == "Figure"}
+    owner = {n: r for n, r in owner.items() if r in real}
     return owner, missed
 
 

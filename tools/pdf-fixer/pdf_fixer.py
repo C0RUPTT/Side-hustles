@@ -10,6 +10,7 @@
 
 Needs Java. Scanned pages also need Tesseract and Ghostscript.
 """
+import re
 import argparse
 import hashlib
 import json
@@ -25,7 +26,7 @@ from pathlib import Path
 import pikepdf
 import pypdfium2 as pdfium
 import pypdfium2.raw as pdfium_c
-from pikepdf import Dictionary, Name, String
+from pikepdf import Array, Dictionary, Name, String
 from PIL import ImageChops
 
 import draft
@@ -38,6 +39,7 @@ VERA_VERSION = "1.28.2"
 VERA_URL = ("https://repo1.maven.org/maven2/org/verapdf/apps/greenfield-apps/"
             f"{VERA_VERSION}/greenfield-apps-{VERA_VERSION}.jar")
 VERA_JAR = Path.home() / ".cache" / "pdf-fixer" / f"verapdf-{VERA_VERSION}.jar"
+DOTS = re.compile(r"\s*(?:\.\s?){4,}")  # the dots between a name and its number
 LABEL_RULE = "5"  # "file says it is PDF/UA": only added after a person reviews it
 UA = "http://www.aiim.org/pdfua/ns/id/"
 
@@ -135,6 +137,9 @@ def human_problems(path):
                     for p in pdf.pages for a in p.obj.get("/Annots", []))
         if loose:
             out.append(f"{loose} links are not in the tag tree")
+    glued = sum(i["glued"] for i in review.collect(path))
+    if glued:
+        out.append(f"{glued} places where words run together when read aloud")
     messy = review.jumbled(path)
     if messy:
         out.append(f"page(s) {messy[:15]} look jumbled: separate blocks of text are mixed together. "
@@ -274,6 +279,40 @@ def adopt_loose(pdf, path):
     return len(loose)
 
 
+def clear_speech(pdf, path):
+    """Add spaces the page only shows as gaps, and drop rows of dots, in what is read aloud."""
+    text, nums, count = review.page_text(path), tags.parent_nums(pdf), 0
+    number = {p.obj.objgen: n for n, p in enumerate(pdf.pages)}
+    owners = {int(nums[i]): nums[i + 1] for i in range(0, len(nums) - 1, 2)}
+    for e in tags.elements(pdf):
+        if tags.kind(e) == "Figure" or "/ActualText" in e:
+            continue
+        out, last = [], None
+        for k in tags.kids(e):
+            page = e.get("/Pg")
+            hit = text.get((number.get(page.objgen), int(k))) if isinstance(k, int) and page is not None else None
+            if hit is None:
+                out.append(k)
+                last = None if tags.is_elem(k) else last
+                continue
+            said = DOTS.sub(" ", hit[0])
+            if hit[0].strip() in ("n", "l", "\u00a7") and layout.is_bullet(hit[0].strip(), hit[5]["fontname"]):
+                said = "\u2022 "  # square and round bullets in symbol fonts
+            if last and review.runs_together(last, hit):
+                said = " " + said
+            owner = owners.get(int(page.get("/StructParents", -1)))
+            if said != hit[0] and isinstance(owner, Array) and int(k) < len(owner):
+                k_ = pdf.make_indirect(Dictionary(Type=Name.StructElem, S=Name.Span, P=e, Pg=page,
+                                                  K=Array([int(k)]), ActualText=String(said)))
+                owner[int(k)] = k_
+                k = k_
+                count += 1
+            out.append(k)
+            last = hit
+        e.K = Array(out)
+    return count
+
+
 def fix(path, title, lang, out, retag=False, plan=None):
     out.mkdir(parents=True, exist_ok=True)
     target = out / f"{path.stem}_fixed.pdf"
@@ -304,6 +343,7 @@ def fix(path, title, lang, out, retag=False, plan=None):
             source = made[0]
         with pikepdf.open(source) as pdf:
             done = repair(pdf, title, lang)
+            done["spots made clearer to listen to"] = clear_speech(pdf, source)
             done["links and fields added to the tags"] = adopt_loose(pdf, source)
             save_checked(pdf, target, look)
         with pikepdf.open(target) as pdf:

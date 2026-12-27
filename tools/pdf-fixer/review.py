@@ -15,7 +15,7 @@ SCALE = 1.3
 
 
 def page_text(path):
-    """{(page index, mcid): [text, x0, top, x1, bottom]}"""
+    """{(page index, mcid): [text, x0, top, x1, bottom, first character, last character]}"""
     found = {}
     with pdfplumber.open(path) as doc:
         for n, page in enumerate(doc.pages):
@@ -24,16 +24,26 @@ def page_text(path):
                 m = ch.get("mcid")
                 if m is None:
                     continue
-                t = found.setdefault((n, m), ["", ch["x0"], ch["top"], ch["x1"], ch["bottom"]])
+                t = found.setdefault((n, m), ["", ch["x0"], ch["top"], ch["x1"], ch["bottom"], ch, ch])
                 prev = last.get(m)
                 if prev and (abs(ch["top"] - prev["top"]) > 3 or ch["x0"] - prev["x1"] > ch["size"] * .2) \
                         and not t[0].endswith(" "):
                     t[0] += " "
                 t[0] += ch["text"]
-                t[1:] = [min(t[1], ch["x0"]), min(t[2], ch["top"]), max(t[3], ch["x1"]), max(t[4], ch["bottom"])]
-                last[m] = ch
+                t[1:5] = [min(t[1], ch["x0"]), min(t[2], ch["top"]), max(t[3], ch["x1"]), max(t[4], ch["bottom"])]
+                last[m] = t[6] = ch
             page.close()
     return found
+
+
+def runs_together(a, b):
+    """True when the page shows a space or a new line between two pieces, but neither contains one."""
+    if not a[0] or not b[0] or not a[0][-1].isalnum() or not b[0][0].isalnum():
+        return False
+    p, q = a[6], b[5]
+    height = min(p["bottom"] - p["top"], q["bottom"] - q["top"])
+    same_line = min(p["bottom"], q["bottom"]) - max(p["top"], q["top"]) > .4 * height
+    return not same_line or q["x0"] - p["x1"] > .1 * height
 
 
 def is_glued(label, words=()):
@@ -125,37 +135,48 @@ def collect(path):
                             k.Stm.objgen if mcr and "/Stm" in k else None)
 
         def read(e):
-            words, box, page, unclear = [], None, None, False
+            words, box, page, unclear, glued, last = [], None, None, False, 0, None
             spoken = {}  # ActualText replaces what the font says
-            stack = [e]
+            stack = [(e, None)]
             while stack:
-                x = stack.pop()
-                if tags.is_elem(x):
-                    for pg, mcid, stm in tags.content_refs(x):
+                x, refs = stack.pop()
+                if refs is None:  # an element: take its children strictly in order
+                    stack.extend((x, [k]) if not tags.is_elem(k) else (k, None) for k in reversed(tags.kids(x)))
+                else:
+                    for pg, mcid, stm in tags.content_refs(x, refs):
                         n = page_no.get(pg.objgen) if pg is not None else None
                         page = n if page is None else page
                         unclear |= stm
                         hit = None if stm and len(users.get((n, mcid), ())) != 1 else text.get((n, mcid))
                         if hit:
-                            if "/ActualText" not in x:
-                                words.append(hit[0])
-                            elif x.objgen not in spoken:
+                            block = x
+                            while tags.kind(block) in ("Span", "Link") and tags.is_elem(block.get("/P")):
+                                block = block.P
+                            new = last is None or last[0] != block.objgen  # a new block is read separately
+                            said = hit[0]
+                            if "/ActualText" in x:
+                                said = "" if x.objgen in spoken else str(x.ActualText)
                                 spoken[x.objgen] = True
-                                words.append(str(x.ActualText))
+                            if new and words:
+                                words.append(" ")
+                            elif not new and said:
+                                glued += runs_together(last[1], [said] + hit[1:])
+                            if said:
+                                words.append(said)
+                                last = (block.objgen, [said] + hit[1:])
                             if n == page:
-                                b = hit[1:]
+                                b = hit[1:5]
                                 box = b if box is None else [min(box[0], b[0]), min(box[1], b[1]), max(box[2], b[2]), max(box[3], b[3])]
-                    stack.extend(reversed(tags.kids(x)))
-            return " ".join(" ".join(words).split()), box, page, unclear
+            return " ".join("".join(words).split()), box, page, unclear, glued
 
         def walk(e):
             k = tags.kind(e)
             if k in BLOCKS or tags.content_refs(e):
-                words, box, page, unclear = read(e)
+                words, box, page, unclear, glued = read(e)
                 parent = e.get("/P")
                 item = {"id": ids.get(e.objgen), "kind": k, "text": words, "box": box, "page": page,
                         "parent": ids.get(parent.objgen, -1) if parent is not None else -1,
-                        "unclear": unclear and not words}
+                        "unclear": unclear and not words, "glued": glued if k != "Figure" else 0}
                 if k == "Figure":
                     alt = str(e.get("/Alt", ""))
                     item.update(alt="" if tags.is_junk_alt(alt) else alt, rect=bbox_attr(e),

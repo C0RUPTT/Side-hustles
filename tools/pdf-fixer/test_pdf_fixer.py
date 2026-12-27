@@ -200,3 +200,31 @@ def test_bullet_is_found_past_a_wrapped_line_further_left(tmp_path):
     src = make(tmp_path / "b.pdf", (60, 700, "*"), (75, 700, "Clackamas"), (55, 686, "      County"))
     out = lay(tmp_path, src, reg("LI", 50, 85, 200, 115))
     assert review.collect(out)[0]["text"].split() == ["\u2022", "Clackamas", "County"]
+
+
+def test_spaces_drawn_on_their_own_are_kept(tmp_path):
+    src = make(tmp_path / "s.pdf", (50, 700, "operates"), (98, 700, " "), (102, 700, "136"), (123, 700, " "), (127, 700, "trucks"))
+    item = review.collect(lay(tmp_path, src, reg("P", 40, 85, 300, 115)))[0]
+    assert (item["text"], item["glued"]) == ("operates 136 trucks", 0)
+
+
+def test_missing_spaces_and_dots_are_found_and_fixed(tmp_path):
+    src = make(tmp_path / "s.pdf", (50, 700, "Team in"), (50, 680, "683"), (50, 660, "Fire........1,262"))
+    out = lay(tmp_path, src, reg("P", 40, 85, 300, 145))
+    assert review.collect(out)[0]["glued"] == 2
+    fixed = tmp_path / "f.pdf"
+    with pikepdf.open(out) as pdf:
+        assert pdf_fixer.clear_speech(pdf, out) == 2
+        pdf.save(fixed)
+    item = review.collect(fixed)[0]
+    assert (item["text"], item["glued"]) == ("Team in 683 Fire 1,262", 0)
+    pdf_fixer.same_look(out, fixed)
+
+
+def test_reading_order_is_kept_when_content_is_mixed(tmp_path):
+    src = make(tmp_path / "s.pdf", (50, 700, "one"), (50, 680, "two"), (50, 660, " three"))
+    out = lay(tmp_path, src, reg("P", 40, 85, 300, 145))
+    with pikepdf.open(out, allow_overwriting_input=True) as pdf:
+        pdf_fixer.clear_speech(pdf, out)
+        pdf.save(out)
+    assert review.collect(out)[0]["text"] == "one two three"

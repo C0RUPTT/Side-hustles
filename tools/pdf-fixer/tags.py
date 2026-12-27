@@ -50,10 +50,10 @@ def elements(pdf):
     return out
 
 
-def content_refs(elem):
+def content_refs(elem, among=None):
     """[(page object or None, mcid, inside_embedded_graphic)] directly under elem."""
     refs = []
-    for k in kids(elem):
+    for k in kids(elem) if among is None else among:
         if isinstance(k, int):
             refs.append((elem.get("/Pg"), int(k), False))
         elif isinstance(k, Dictionary) and "/MCID" in k and "/S" not in k:
