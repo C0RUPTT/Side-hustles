@@ -146,3 +146,39 @@ def test_jumbled(monkeypatch):
         return review.jumbled("f")
     assert fake([0, 0, 10, 10], [0, 20, 10, 30], [0, 40, 10, 50]) == []
     assert fake([0, 0, 100, 100], [0, 10, 50, 20], [0, 30, 50, 40]) == [1]
+
+
+def test_table_with_merged_cells(tmp_path):
+    src = make(tmp_path / "t.pdf", (100, 700, "Fees"), (50, 680, "A"), (200, 680, "B"))
+    out = lay(tmp_path, src, reg("Table", 40, 80, 300, 130, cols=[150], rows=[106], spans=[[0, 0, 1, 2]]))
+    assert review.collect(out)[0]["rows"] == [[(True, "Fees")], [(False, "A"), (False, "B")]]
+
+
+def test_missing_font_is_embedded_without_moving_text(tmp_path, two_columns):
+    if not pdf_fixer.fonts.find("LiberationSans-Regular.ttf"):
+        pytest.skip("Liberation fonts not installed")
+    out = tmp_path / "f.pdf"
+    with pikepdf.open(two_columns) as pdf:
+        assert pdf_fixer.fonts.embed(pdf) == (1, [])
+        pdf.save(out)
+    pdf_fixer.same_look(two_columns, out, allow=0.03)
+
+
+@pytest.mark.parametrize("name,want", [("/ABCDEF+Arial-BoldMT", "LiberationSans-Bold.ttf"), ("/TimesNewRomanPS-BoldItalicMT", "LiberationSerif-BoldItalic.ttf"),
+                                       ("/Helvetica", "LiberationSans-Regular.ttf"), ("/ArialNarrow", None), ("/Garamond", None)])
+def test_font_match(name, want):
+    assert pdf_fixer.fonts.match(name) == want
+
+
+def test_glued_labels():
+    assert review.is_glued("Nameofclaimant") and review.is_glued("Countywherehomeislocated")
+    assert not review.is_glued("Name of claimant") and not review.is_glued("Telecommunications provider") and not review.is_glued("City")
+    assert not review.is_glued("Acknowledgement", review.page_words("Sign the acknowledgement."))
+
+
+def test_draft_reads_columns_in_order(tmp_path):
+    src = make(tmp_path / "d.pdf", *[(50, 700 - 14 * i, f"left words {i} here") for i in range(4)],
+               *[(330, 700 - 14 * i, f"right words {i} here") for i in range(4)])
+    regions = json.loads(pdf_fixer.draft.build(src, tmp_path / "d").read_text())["pages"][0]
+    assert [r["note"].split()[0] for r in regions] == ["left", "right"]
+    lay(tmp_path, src, *regions)

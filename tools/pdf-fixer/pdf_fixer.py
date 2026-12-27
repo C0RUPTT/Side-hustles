@@ -3,6 +3,7 @@
 
     python pdf_fixer.py check  FILE_OR_FOLDER...
     python pdf_fixer.py fix    FILE.pdf --title "Water Rates 2026" [--retag]
+    python pdf_fixer.py draft  FILE.pdf                    # suggests a layout to correct
     python pdf_fixer.py fix    FILE.pdf --title "..." --layout layout.json   # see layout.py
     python pdf_fixer.py review FILE_fixed.pdf              # makes a page to open in a browser
     python pdf_fixer.py apply  FILE_fixed.pdf decisions.json
@@ -27,6 +28,8 @@ import pypdfium2.raw as pdfium_c
 from pikepdf import Name, String
 from PIL import ImageChops
 
+import draft
+import fonts
 import layout
 import review
 import tags
@@ -77,15 +80,25 @@ def scanned_pages(path):
     return found
 
 
+def document_words(path):
+    doc = pdfium.PdfDocument(path)
+    text = " ".join(p.get_textpage().get_text_bounded() for p in doc)
+    doc.close()
+    return review.page_words(text)
+
+
 def form_fields(pdf):
-    out, stack = [], list(pdf.Root.get("/AcroForm", {}).get("/Fields", []))
-    while stack:
-        f = stack.pop()
-        named = [k for k in f.get("/Kids", []) if "/T" in k]
-        if named:
-            stack.extend(named)
-        else:
-            out.append(f)
+    """Every field in page order. Some files don't list all of them in the form itself."""
+    out, seen = [], set()
+    for page in pdf.pages:
+        for a in page.obj.get("/Annots", []):
+            if a.get("/Subtype") != Name.Widget:
+                continue
+            while "/T" not in a and "/Parent" in a:  # radio buttons share one field
+                a = a.Parent
+            if a.objgen not in seen:
+                seen.add(a.objgen)
+                out.append(a)
     return out
 
 
@@ -113,6 +126,11 @@ def human_problems(path):
         unnamed = sum("/TU" not in f for f in form_fields(pdf))
         if unnamed:
             out.append(f"{unnamed} form fields have no label")
+        fields = form_fields(pdf)
+        words = document_words(path) if fields else ()
+        glued = sum(review.is_glued(f.get("/TU"), words) for f in fields)
+        if glued:
+            out.append(f"{glued} form field labels have no spaces between words")
         loose = sum(a.get("/Subtype") == Name.Link and "/StructParent" not in a
                     for p in pdf.pages for a in p.obj.get("/Annots", []))
         if loose:
@@ -132,10 +150,12 @@ def check(path):
         print(f"  rule  [{clause}] x{count}: {text[:130]}")
     for h in human:
         print(f"  other {h}")
+    if any("marked as Artifact or tagged" in r[2] for r in real):
+        print("  tip   some text is missing from the tags; compare with --retag")
     return rules, human
 
 
-def same_look(a, b):
+def same_look(a, b, allow=0.0001):
     """Raise if any page of b looks different from a, or says something different."""
     da, db = pdfium.PdfDocument(a), pdfium.PdfDocument(b)
     try:
@@ -147,7 +167,7 @@ def same_look(a, b):
                 raise RuntimeError(f"page {n} changed size")
             # Rounding can shift edge pixels a little; count only clearly visible changes.
             changed = sum(ImageChops.difference(ia, ib).histogram()[48:])
-            if changed > ia.width * ia.height * 0.0001:
+            if changed > ia.width * ia.height * allow:
                 raise RuntimeError(f"page {n} looks different after the fix ({changed} pixels)")
             ta, tb = ("".join(p.get_textpage().get_text_bounded().split()) for p in (pa, pb))
             if ta != tb:  # spacing is guessed by the reader, so it is ignored
@@ -157,12 +177,12 @@ def same_look(a, b):
         db.close()
 
 
-def save_checked(pdf, target, original):
+def save_checked(pdf, target, original, allow=0.0001):
     """Save, but only keep the result if it still looks like the original."""
     part = target.with_suffix(".part")
     pdf.save(part)
     try:
-        same_look(original, part)
+        same_look(original, part, allow)
         part.replace(target)
     finally:
         part.unlink(missing_ok=True)
@@ -198,6 +218,14 @@ def repair(pdf, title, lang):
                 uri = a.get("/A", {}).get("/URI")
                 a.Contents = String(f"Link to {uri}" if uri is not None else "Link within this document")
                 done["links described"] += 1
+    for f in form_fields(pdf):
+        clean = " ".join(str(f.get("/TU", "")).split())
+        if clean and clean != str(f.TU):
+            f.TU = String(clean)
+            done["messy field labels cleaned"] += 1
+    done["lines and shapes hidden from screen readers"] = sum(layout.hide_loose_shapes(pdf, p) for p in pdf.pages)
+    elems = tags.elements(pdf)
+    done["nesting mistakes"] = tags.tidy_structure(pdf, elems)
     elems = tags.elements(pdf)
     done["heading levels corrected"] = tags.fix_heading_levels(elems)
     for e in elems:
@@ -211,6 +239,27 @@ def repair(pdf, title, lang):
                         tags.set_scope(cell, "Column" if r == 0 else "Row")
                         done["table headers linked"] += 1
     return done
+
+
+def adopt_loose(pdf, path):
+    """Give links and form fields that no tag mentions a place next to the text they cover."""
+    elems = tags.elements(pdf)
+    loose = [(n, p, a) for n, p in enumerate(pdf.pages) for a in p.obj.get("/Annots", [])
+             if a.get("/Subtype") in (Name.Link, Name.Widget) and "/StructParent" not in a and "/Rect" in a]
+    if not loose or not elems:
+        return 0
+    text = review.page_text(path)
+    number = {p.obj.objgen: n for n, p in enumerate(pdf.pages)}
+    owner = {(number.get(pg.objgen), m): e for e in elems for pg, m, stm in tags.content_refs(e) if pg is not None and not stm}
+    for n, page, a in loose:
+        r, top, left = [float(v) for v in a.Rect], float(page.cropbox[3]), float(page.cropbox[0])
+        x, y = (r[0] + r[2]) / 2 - left, top - (r[1] + r[3]) / 2
+        near = sorted((max(b[1] - x, 0, x - b[3]) + 3 * max(b[2] - y, 0, y - b[4]), m) for (pn, m), b in text.items() if pn == n and (n, m) in owner)
+        parent = owner[n, near[0][1]] if near else elems[0]
+        while tags.kind(parent) in ("Link", "Lbl", "Figure") and tags.is_elem(parent.P):
+            parent = parent.P
+        tags.adopt(pdf, page, a, "Link" if a.Subtype == Name.Link else "Form", parent)
+    return len(loose)
 
 
 def fix(path, title, lang, out, retag=False, plan=None):
@@ -243,7 +292,16 @@ def fix(path, title, lang, out, retag=False, plan=None):
             source = made[0]
         with pikepdf.open(source) as pdf:
             done = repair(pdf, title, lang)
+            done["links and fields added to the tags"] = adopt_loose(pdf, source)
             save_checked(pdf, target, look)
+        with pikepdf.open(target) as pdf:
+            done["fonts embedded"], missing = fonts.embed(pdf)
+            if done["fonts embedded"]:
+                # Viewers were already swapping these fonts, so letter edges may shift slightly.
+                save_checked(pdf, target, look, allow=0.03)
+                print("  NOTE: missing fonts were replaced by same-width free ones. Compare the look.")
+        if missing:
+            print(f"  could not embed: {', '.join(missing)}")
     for what, n in done.items():
         if n:
             print(f"  fixed {n} {what}")
@@ -262,6 +320,10 @@ def apply(path, decisions, out=None):
         elems = tags.elements(pdf)
         for ids in data.get("order", []):
             tags.reorder([elems[int(i)] for i in ids])
+        labels = form_fields(pdf)
+        for i, label in data.get("fields", {}).items():
+            if str(label).strip():
+                labels[int(i)].TU = String(str(label).strip())
         hide = []
         for i, d in data.get("items", {}).items():
             e = elems[int(i)]
@@ -309,6 +371,8 @@ def main():
     f.add_argument("--out", type=Path, default=Path("fixed"))
     f.add_argument("--retag", action="store_true", help="throw away bad existing tags and start over")
     f.add_argument("--layout", type=Path, help="tag from a hand-made layout file instead")
+    g = sub.add_parser("draft")
+    g.add_argument("path", type=Path)
     r = sub.add_parser("review")
     r.add_argument("path", type=Path)
     d = sub.add_parser("apply")
@@ -328,6 +392,9 @@ def main():
     try:
         if a.cmd == "fix":
             fix(a.path, a.title, a.lang, a.out, a.retag, a.layout)
+        elif a.cmd == "draft":
+            print("Correct this file, using the page pictures beside it:",
+                  draft.build(a.path, a.path.with_name(a.path.stem + "_layout")))
         elif a.cmd == "review":
             print("Open this in a browser:", review.build(a.path))
         else:

@@ -8,7 +8,7 @@ HEADINGS = ("H1", "H2", "H3", "H4", "H5", "H6")
 # Descriptions that satisfy a checker but tell a blind reader nothing.
 JUNK_ALT = re.compile(
     r"\s*((image|picture|figure|graphic|photo|img|logo|icon|chart|untitled)[\s_\-#]*\d*"
-    r"|\S+\.(png|jpe?g|gif|tiff?|bmp|emf|wmf|svg)|[\W\d_]*)\s*", re.I)
+    r"|todo.*|\S+\.(png|jpe?g|gif|tiff?|bmp|emf|wmf|svg)|[\W\d_]*)\s*", re.I)
 
 
 def is_junk_alt(text):
@@ -92,19 +92,34 @@ def table_rows(table):
     return rows
 
 
+def _table_attr(cell, key):
+    a = cell.get("/A")
+    for x in (list(a) if isinstance(a, Array) else [a]):
+        if isinstance(x, Dictionary) and key in x:
+            return x[key]
+    return None
+
+
 def set_table_headers(table, mode):
     """mode: row, column, both or none."""
+    taken = set()
     for r, row in enumerate(table_rows(table)):
-        for c, cell in enumerate(row):
+        c = 0
+        for cell in row:
+            while (r, c) in taken:
+                c += 1
+            down, across = int(_table_attr(cell, "/RowSpan") or 1), int(_table_attr(cell, "/ColSpan") or 1)
+            taken |= {(r + i, c + j) for i in range(down) for j in range(across)}
             top, side = r == 0 and mode in ("row", "both"), c == 0 and mode in ("column", "both")
             cell.S = Name.TH if top or side else Name.TD
             if top or side:
                 set_scope(cell, "Column" if top else "Row")
-            elif "/A" in cell and has_scope(cell):
-                a = cell.A
+            else:
+                a = cell.get("/A")
                 for x in (list(a) if isinstance(a, Array) else [a]):
                     if isinstance(x, Dictionary) and "/Scope" in x:
                         del x["/Scope"]
+            c += across
 
 
 def fix_heading_levels(elems):
@@ -165,18 +180,100 @@ def strip_tags(pdf):
             del pdf.Root[key]
 
 
-def _parent_entry(pdf, key):
-    stack = [pdf.Root.StructTreeRoot.get("/ParentTree")]
+def parent_nums(pdf):
+    """The parent tree as one flat [number, value, ...] list that can be edited."""
+    tree = pdf.Root.StructTreeRoot
+    pairs, stack = {}, [tree.get("/ParentTree")]
     while stack:
         node = stack.pop()
         if node is None:
             continue
-        nums = node.get("/Nums", [])
+        nums = node.get("/Nums", Array())
         for i in range(0, len(nums) - 1, 2):
-            if int(nums[i]) == key:
-                return nums[i + 1]
+            pairs[int(nums[i])] = nums[i + 1]
         stack.extend(node.get("/Kids", []))
-    return None
+    flat = Array()
+    for key in sorted(pairs):
+        flat.append(key)
+        flat.append(pairs[key])
+    tree.ParentTree = pdf.make_indirect(Dictionary(Nums=flat))
+    tree.ParentTreeNextKey = max(pairs, default=-1) + 1
+    return tree.ParentTree.Nums
+
+
+def _parent_entry(pdf, key):
+    nums = parent_nums(pdf)
+    return next((nums[i + 1] for i in range(0, len(nums) - 1, 2) if int(nums[i]) == key), None)
+
+
+def own(pdf, annot, elem):
+    """Record elem as the tag that holds this link or form field."""
+    nums = parent_nums(pdf)
+    if "/StructParent" in annot:
+        for i in range(0, len(nums) - 1, 2):
+            if int(nums[i]) == int(annot.StructParent):
+                nums[i + 1] = elem
+                return
+    key = int(pdf.Root.StructTreeRoot.ParentTreeNextKey)
+    annot.StructParent = key
+    nums.append(key)
+    nums.append(elem)
+    pdf.Root.StructTreeRoot.ParentTreeNextKey = key + 1
+
+
+def add_child(pdf, parent, kind_, page=None):
+    e = pdf.make_indirect(Dictionary(Type=Name.StructElem, S=Name("/" + kind_), P=parent, K=Array()))
+    if page is not None:
+        e.Pg = page
+    parent.K = Array(kids(parent) + [e])
+    return e
+
+
+def is_objr(k):
+    return isinstance(k, Dictionary) and k.get("/Type") == Name.OBJR
+
+
+def tidy_structure(pdf, elems):
+    """Fix wrong nesting that has only one sensible answer. Returns how many fixes."""
+    n = 0
+    roles = pdf.Root.StructTreeRoot.get("/RoleMap", {})
+    for i, e in enumerate(elems):
+        k = kind(e)
+        k = str(roles.get("/" + k, "/" + k))[1:]  # "Footnote" and friends stand for standard tags
+        if k == "Note" and "/ID" not in e:
+            e.ID = String(f"note-{i}")
+            n += 1
+        elif k == "L":
+            new = []
+            for c in kids(e):
+                if is_elem(c) and kind(c) == "LBody":
+                    li = pdf.make_indirect(Dictionary(Type=Name.StructElem, S=Name.LI, P=e, K=Array([c])))
+                    c.P = li
+                    c = li
+                    n += 1
+                new.append(c)
+            e.K = Array(new)
+        elif k == "Form" and len(kids(e)) > 1:
+            # A Form tag may hold one field only, so this becomes a plain wrapper.
+            e.S = Name.Span
+            new = []
+            for c in kids(e):
+                if is_objr(c):
+                    f = pdf.make_indirect(Dictionary(Type=Name.StructElem, S=Name.Form, P=e, K=Array([c])))
+                    if e.get("/Pg") is not None:
+                        f.Pg = e.Pg
+                    own(pdf, c.Obj, f)
+                    c = f
+                new.append(c)
+            e.K = Array(new)
+            n += 1
+    return n
+
+
+def adopt(pdf, page, annot, kind_, parent):
+    e = add_child(pdf, parent, kind_, page.obj)
+    e.K = Array([Dictionary(Type=Name.OBJR, Obj=annot, Pg=page.obj)])
+    own(pdf, annot, e)
 
 
 def can_make_decorative(elem):

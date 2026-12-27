@@ -3,9 +3,10 @@
 Makes PDFs readable by screen readers, with free tools only.
 
 ```
-pip install -r requirements.txt     # also Java; scans also need tesseract and ghostscript
+pip install -r requirements.txt     # also Java and Liberation fonts; scans also need tesseract and ghostscript
 python pdf_fixer.py check  folder/
 python pdf_fixer.py fix    rates.pdf --title "Water Rates 2026"
+python pdf_fixer.py draft  flyer.pdf                   # only for jumbled pages
 python pdf_fixer.py review fixed/rates_fixed.pdf       # open the page it makes in a browser
 python pdf_fixer.py apply  fixed/rates_fixed.pdf rates_fixed_decisions.json
 ```
@@ -16,8 +17,13 @@ python pdf_fixer.py apply  fixed/rates_fixed.pdf rates_fixed_decisions.json
    result is thrown away if any page looks different or any text changed.
    - `--retag` replaces bad existing tags. Compare both ways: good existing tags are worth keeping.
    - `--layout file.json` tags from hand-marked regions. Use it when check says "jumbled".
-     The format is described at the top of `layout.py`.
-3. **review** shows what will be read aloud, in order, next to the page.
+     **draft** writes a first version of that file, plus page pictures with numbered boxes. It is a
+     starting point: fix wrong types, write the picture descriptions and check the order. The format
+     is at the top of `layout.py`.
+   - Missing Arial, Times and Courier fonts are replaced with the free Liberation fonts, which have
+     the same letter widths. Letter edges can change slightly, so compare the pages.
+3. **review** shows what will be read aloud, in order, next to the page. Form field labels can be
+   edited there; red ones are guesses.
 4. **apply** writes the decisions. The PDF/UA label is only added when every check passes and the
    reviewer ticked the screen reader box.
 
@@ -25,9 +31,11 @@ Passing every machine check does not prove a PDF is accessible, so never promise
 "fully compliant".
 
 ## Known gaps
-- Fonts that are not embedded, or have no text mapping, are reported but not fixed.
-- Form fields are reported but must be labelled in another program.
-- Merged table cells and tables inside tables are not supported in layouts.
+- Other missing fonts (ZapfDingbats, Arial Narrow and so on), and fonts with no text mapping, are
+  reported but not fixed.
+- When existing tags are kept, text they left out is reported but not placed. Use `--retag`.
+- Drafts do not detect merged cells (add `spans` by hand) and treat map labels as text.
+- Tables inside tables are not supported in layouts.
 - Very large drawings can take minutes. `requirements.txt` pins the tagger because newer
   versions dropped this feature.
 

@@ -6,7 +6,8 @@ A layout lists, for every page, the regions in the order they should be read:
               {"type": "Table", "box": [...], "cols": [x, ...], "rows": [y, ...], "headers": "row"},
               {"type": "Artifact", "box": [...]}], ...]}
 Boxes are in points from the page's top-left corner. "cols" and "rows" are the inner
-dividing lines. Neighbouring "LI" regions become one list. Lines and backgrounds that
+dividing lines; "spans": [[row, column, rows, columns], ...] marks merged cells, counting
+from 0. Form fields join the region they sit in. Neighbouring "LI" regions become one list. Lines and backgrounds that
 no Figure covers are hidden from screen readers; text no region covers is an error.
 """
 import pdfplumber
@@ -44,6 +45,25 @@ def units(page):
     if path:
         out.append((path, None))
     return out
+
+
+def hide_loose_shapes(pdf, page):
+    """Mark untagged lines and backgrounds as decoration. Untagged text and pictures are left alone."""
+    out, depth, count = [], 0, 0
+    for block, n in units(page):
+        op = "INLINE" if isinstance(block[0], pikepdf.ContentStreamInlineImage) else str(block[-1].operator)
+        if n is None:
+            depth += (op in ("BDC", "BMC")) - (op == "EMC")
+        if n is not None and depth <= 0 and (op in PAINT or op == "sh"):
+            out.append(pikepdf.ContentStreamInstruction([Name.Artifact], Operator("BMC")))
+            out += block
+            out.append(pikepdf.ContentStreamInstruction([], Operator("EMC")))
+            count += 1
+        else:
+            out += block
+    if count:
+        page.obj.Contents = pdf.make_stream(pikepdf.unparse_content_stream(out))
+    return count
 
 
 def write(pdf, page, pieces, name_for):
@@ -84,8 +104,35 @@ def inside(box, x, y):
     return box[0] <= x <= box[2] and box[1] <= y <= box[3]
 
 
+def assign(found, regions):
+    """Which region holds each piece of the page: ({number: region}, [numbers of text in no region])."""
+    owner, missed = {}, []
+    for n, (has_text, x0, top, x1, bottom, _, _) in found.items():
+        x, y = (x0 + x1) / 2, (top + bottom) / 2
+        hits = [r for r, reg in enumerate(regions) if inside(reg["box"], x, y)]
+        best = min(hits, default=None, key=lambda r: (regions[r]["box"][2] - regions[r]["box"][0]) * (regions[r]["box"][3] - regions[r]["box"][1]))
+        if best is None:
+            if has_text:
+                missed.append(n)
+        elif regions[best]["type"] == "Figure" or (has_text and regions[best]["type"] != "Artifact"):
+            owner[n] = best
+    return owner, missed
+
+
+def mark_pieces(source, tmp):
+    """Save a copy where every drawn piece has its own number, and locate them."""
+    with pikepdf.open(source) as pdf:
+        tags.strip_tags(pdf)
+        for page in pdf.pages:
+            write(pdf, page, units(page), lambda n: ("Span", n))
+        pdf.save(tmp)
+    return locate(tmp)
+
+
 def is_bullet(text, font):
-    return len(text) == 1 and (not text.isalnum() or any(w in font.lower() for w in ("dingbat", "wingding", "webding", "symbol")))
+    return len(text) == 1 and (text in "\u2022\u25aa\u25ab\u25a0\u25a1\u25cf\u25cb\u25e6\u2023\u2043\u00b7\u27a2\u2756\u2713\u2714*"
+                               or 0xF000 <= ord(text) <= 0xF0FF
+                               or any(w in font.lower() for w in ("dingbat", "wingding", "webding", "symbol")))
 
 
 def validate(layout, count):
@@ -126,18 +173,9 @@ def tag(source, layout, target, tmp):
 
         for p, page in enumerate(pdf.pages):
             regions, found = layout["pages"][p], where[p]
-            owner, members = {}, [[] for _ in regions]
-            for n, (has_text, x0, top, x1, bottom, text, _) in found.items():
-                x, y = (x0 + x1) / 2, (top + bottom) / 2
-                hits = [r for r, reg in enumerate(regions) if inside(reg["box"], x, y)]
-                hits.sort(key=lambda r: (regions[r]["box"][2] - regions[r]["box"][0]) * (regions[r]["box"][3] - regions[r]["box"][1]))
-                best = hits[0] if hits else None
-                if best is None:
-                    if has_text:
-                        missed.append(f"page {p + 1} at ({x0:.0f},{top:.0f}): {text.strip()[:40]!r}")
-                elif regions[best]["type"] == "Figure" or (has_text and regions[best]["type"] != "Artifact"):
-                    owner[n] = best
-                    members[best].append(n)
+            owner, uncovered = assign(found, regions)
+            missed += [f"page {p + 1} at ({found[n][1]:.0f},{found[n][2]:.0f}): {found[n][5].strip()[:40]!r}" for n in uncovered]
+            members = [[n for n, r in owner.items() if r == i] for i in range(len(regions))]
             links = [a for a in page.obj.get("/Annots", []) if a.get("/Subtype") == Name.Link and "/Rect" in a]
             page_h = float(page.cropbox[3])
             left = float(page.cropbox[0])
@@ -177,6 +215,17 @@ def tag(source, layout, target, tmp):
                             extra.append((links[hit], current[hit]))
                     add(current[hit], n)
 
+            fields = [a for a in page.obj.get("/Annots", []) if a.get("/Subtype") == Name.Widget and "/Rect" in a]
+
+            def add_fields(elem, box):
+                for a in list(fields):
+                    q = [float(v) for v in a.Rect]
+                    if box is None or inside(box, (q[0] + q[2]) / 2 - left, page_h - (q[1] + q[3]) / 2):
+                        fields.remove(a)
+                        f = new("Form", elem, page)
+                        f.K.append(Dictionary(Type=Name.OBJR, Obj=a, Pg=page.obj))
+                        extra.append((a, f))
+
             lst = None
             for r, reg in enumerate(regions):
                 kind, ns = reg["type"], members[r]
@@ -195,7 +244,9 @@ def tag(source, layout, target, tmp):
                         label.ActualText = String("\u2022")  # symbol fonts read as stray letters
                         add(label, first)
                         ns = [n for n in ns if n != first]
-                    fill(new("LBody", item, page), ns)
+                    text = new("LBody", item, page)
+                    fill(text, ns)
+                    add_fields(text, reg["box"])
                 elif kind == "Table":
                     table = new("Table", root, page)
                     cols, rows = sorted(reg.get("cols", [])), sorted(reg.get("rows", []))
@@ -204,10 +255,20 @@ def tag(source, layout, target, tmp):
                         c = sum((found[n][1] + found[n][3]) / 2 > v for v in cols)
                         w = sum((found[n][2] + found[n][4]) / 2 > v for v in rows)
                         grid.setdefault((w, c), []).append(n)
+                    spans = {(a, b): (d, x) for a, b, d, x in reg.get("spans", [])}
+                    covered = {(a + i, b + j): (a, b) for (a, b), (d, x) in spans.items() for i in range(d) for j in range(x)}
+                    for spot, home in covered.items():
+                        if spot != home:
+                            grid.setdefault(home, []).extend(grid.pop(spot, []))
                     for w in range(len(rows) + 1):
                         tr = new("TR", table, page)
                         for c in range(len(cols) + 1):
-                            fill(new("TD", tr, page), grid.get((w, c), []))
+                            if covered.get((w, c), (w, c)) != (w, c):
+                                continue
+                            cell = new("TD", tr, page)
+                            if (w, c) in spans:
+                                cell.A = Dictionary(O=Name.Table, RowSpan=spans[w, c][0], ColSpan=spans[w, c][1])
+                            fill(cell, grid.get((w, c), []))
                     tags.set_table_headers(table, reg.get("headers", "row"))
                 else:
                     e = new(kind, root, page)
@@ -219,6 +280,8 @@ def tag(source, layout, target, tmp):
                             add(e, n)
                     else:
                         fill(e, ns)
+                        add_fields(e, reg["box"])
+            add_fields(root, None)
             for li, a in enumerate(links):
                 if li not in linked:  # keep the link usable even when it sits on a picture
                     e = new("Link", root, page)

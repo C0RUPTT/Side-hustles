@@ -36,6 +36,65 @@ def page_text(path):
     return found
 
 
+def is_glued(label, words=()):
+    """True for labels like "Nameofclaimant" that lost their spaces. words: real words on the page."""
+    text = "".join(c for c in str(label or "") if c.isprintable()).strip()
+    bare = text.strip(".:;,*()").lower()
+    return " " not in text and len(bare) >= 14 and bare not in words
+
+
+def page_words(text):
+    return {w.strip(".:;,*()").lower() for w in text.split()}
+
+
+def suggest_label(old, page, rect):
+    """Best guess for a field label: respaced from the page, else the nearest text."""
+    words = page.extract_words(x_tolerance=2)
+    bare = "".join(str(old or "").split())
+    if bare:
+        joined, starts = "", {}
+        for i, w in enumerate(words):
+            starts[len(joined)] = i
+            joined += w["text"]
+        at = joined.find(bare)
+        while at >= 0:
+            if at in starts:
+                out, size = [], 0
+                for w in words[starts[at]:]:
+                    out.append(w["text"])
+                    size += len(w["text"])
+                    if size >= len(bare):
+                        return " ".join(out)
+            at = joined.find(bare, at + 1)
+        return str(old).strip()
+    x0, top, x1, bottom = rect
+    small = x1 - x0 < 25  # a tick box: its label is usually on the right
+    side = [w for w in words if min(w["bottom"], bottom) - max(w["top"], top) > 2
+            and (0 <= w["x0"] - x1 < 250 if small else 0 <= x0 - w["x1"] < 150)]
+    if not side:
+        side = [w for w in words if 0 <= top - w["bottom"] < 14 and w["x1"] > x0 and w["x0"] < x1]
+    return " ".join(w["text"] for w in side[:12] if small) or " ".join(w["text"] for w in side[-8:])
+
+
+def fields(path):
+    import pdf_fixer
+    out = []
+    with pikepdf.open(path) as pdf, pdfplumber.open(path) as doc:
+        spot = {}
+        for n, p in enumerate(pdf.pages):
+            for a in p.obj.get("/Annots", []):
+                spot[a.objgen] = (n, [float(v) for v in a.get("/Rect", [0, 0, 0, 0])], p.cropbox)
+        for i, f in enumerate(pdf_fixer.form_fields(pdf)):
+            n, r, crop = next((spot[x.objgen] for x in [f] + list(f.get("/Kids", [])) if x.objgen in spot), (None, None, None))
+            old = str(f.get("/TU", ""))
+            guess = old
+            if n is not None and (not old or is_glued(old, page_words(doc.pages[n].extract_text(x_tolerance=2) or ""))):
+                x, y = float(crop[0]), float(crop[3])
+                guess = suggest_label(old, doc.pages[n], (r[0] - x, y - r[3], r[2] - x, y - r[1]))
+            out.append({"i": i, "page": n, "old": old, "guess": guess})
+    return out
+
+
 def bbox_attr(elem):
     a = elem.get("/A")
     for x in (list(a) if isinstance(a, pikepdf.Array) else [a]):
@@ -189,10 +248,14 @@ def build(path):
             b = [v * SCALE for v in it["box"]]
             boxes.setdefault(it["page"], []).append(
                 f'<i data-for="{i}" style="left:{b[0] / w:.2%};top:{b[1] / h:.2%};width:{(b[2] - b[0]) / w:.2%};height:{(b[3] - b[1]) / h:.2%}"><s>{num}</s></i>')
+    form = "".join(f'<li data-field="{x["i"]}" class="{"todo" if x["guess"] != x["old"] or not x["old"] else ""}"><label>Page {(x["page"] or 0) + 1}, field {x["i"] + 1}'
+                   f'{" (was: " + e(x["old"] or "nothing") + ")" if x["guess"] != x["old"] else ""}<input data-old="{e(x["old"])}" value="{e(x["guess"])}"></label></li>'
+                   for x in fields(path))
+    form = f"<h2>Form field labels</h2><p>What a screen reader says at each field. Red ones are guesses.</p><ul>{form}</ul>" if form else ""
     imgs = "".join(f'<div class="p" id="p{n}"><img loading="lazy" src="page{n + 1}.jpg" width="{w}" height="{h}" alt="Page {n + 1}">{"".join(boxes.get(n, []))}</div>' for n, (w, h) in pages.items())
     info = json.dumps({"sha256": hashlib.sha256(path.read_bytes()).hexdigest(), "name": path.stem + "_decisions.json"})
     page = (TEMPLATE.replace("@@TITLE@@", e(path.name)).replace("@@INFO@@", info.replace("<", "\\u003c"))
-            .replace("@@PAGES@@", imgs).replace("@@ROWS@@", "".join(rows)))
+            .replace("@@PAGES@@", imgs).replace("@@ROWS@@", "".join(rows)).replace("@@FORM@@", form))
     (out / "index.html").write_text(page, encoding="utf-8")
     return out / "index.html"
 
@@ -201,16 +264,16 @@ TEMPLATE = """<!DOCTYPE html><html lang="en"><meta charset="utf-8"><meta name="v
 <title>Review @@TITLE@@</title><style>
 body{margin:0;font:15px/1.45 system-ui,sans-serif;color:#1b1f24;background:#eceff1}
 header{position:sticky;top:0;z-index:3;background:#fff;border-bottom:1px solid #b8c0c7;padding:10px 16px;display:flex;gap:16px;flex-wrap:wrap;align-items:center}
-main{display:grid;grid-template-columns:1fr 1fr}main>div,ol{height:calc(100vh - 62px);overflow:auto;margin:0;padding:12px;box-sizing:border-box}
-ol{list-style:none}li{background:#fff;border:1px solid #cfd6db;border-radius:6px;padding:10px;margin-bottom:8px;cursor:pointer}
+main{display:grid;grid-template-columns:1fr 1fr}main>div,section{height:calc(100vh - 62px);overflow:auto;padding:12px;box-sizing:border-box}
+ol,ul{list-style:none;margin:0;padding:0}input:not([type]){width:100%;box-sizing:border-box;font:inherit}li{background:#fff;border:1px solid #cfd6db;border-radius:6px;padding:10px;margin-bottom:8px;cursor:pointer}
 li.on{outline:3px solid #0b62c4}li.todo{border-left:6px solid #b3261e}li label{display:block;margin-top:6px}li img{max-width:100%;max-height:220px;border:1px solid #ccc;display:block}
 textarea{width:100%;box-sizing:border-box;font:inherit;min-height:52px}.p{position:relative;margin:0 auto 12px}.p img{width:100%;height:auto;display:block}
 .p i{position:absolute;border:1px solid rgba(11,98,196,.5)}.p i.on{border:3px solid #0b62c4;background:rgba(11,98,196,.15)}
 .p s{position:absolute;left:0;top:-9px;background:#0b62c4;color:#fff;font:bold 10px/13px system-ui;padding:0 3px;text-decoration:none}
 .t{overflow:auto;max-height:300px}table{border-collapse:collapse}td,th{border:1px solid #aaa;padding:3px 6px;text-align:left}th{background:#dce8f7}
-@media(max-width:800px){main{grid-template-columns:1fr}main>div{height:45vh}ol{height:50vh}}</style>
+@media(max-width:800px){main{grid-template-columns:1fr}main>div{height:45vh}section{height:50vh}}</style>
 <header><strong>@@TITLE@@</strong><span id="left" role="status"></span><label><input type="checkbox" id="ok"> I checked the order here and listened with a screen reader</label><button id="save">Download decisions</button></header>
-<main><div>@@PAGES@@</div><ol>@@ROWS@@</ol></main>
+<main><div>@@PAGES@@</div><section><ol>@@ROWS@@</ol>@@FORM@@</section></main>
 <script>
 const info=@@INFO@@,key='pdf-review-'+info.sha256,ol=document.querySelector('ol'),lis=[...ol.children],$=s=>document.querySelector(s);
 const first={},start=lis.map(l=>l.dataset.id).join();
@@ -220,7 +283,8 @@ function data(){const items={},groups={};for(const l of ol.children){const d={};
  l.querySelectorAll('[data-f]').forEach(f=>{const v=val(f);if(v!==first[l.dataset.id+f.dataset.f])d[f.dataset.f]=v});
  if(d.decorative)delete d.alt;if(Object.keys(d).length)items[l.dataset.id]=d;(groups[l.dataset.parent]??=[]).push(l.dataset.id)}
  const was={};lis.forEach(l=>(was[l.dataset.parent]??=[]).push(l.dataset.id));
- return{sha256:info.sha256,items,order:Object.keys(groups).filter(p=>groups[p].join()!=was[p].join()).map(p=>groups[p]),confirmed:$('#ok').checked}}
+ const fields={};document.querySelectorAll('[data-field]').forEach(l=>{const f=l.querySelector('input');if(f.value.trim()!=f.dataset.old)fields[l.dataset.field]=f.value.trim()});
+ return{sha256:info.sha256,items,fields,order:Object.keys(groups).filter(p=>groups[p].join()!=was[p].join()).map(p=>groups[p]),confirmed:$('#ok').checked}}
 function todo(){let n=0;lis.forEach(l=>{if(l.dataset.kind!='Figure')return;const c=l.querySelector('[data-f=decorative]'),t=!l.querySelector('textarea').value.trim()&&!(c&&c.checked);l.classList.toggle('todo',t);n+=t});
  $('#left').textContent=n?n+' images still need a decision':'All images decided'}
 function keep(){todo();try{localStorage[key]=JSON.stringify({d:data(),o:[...ol.children].map(l=>l.dataset.id)})}catch(e){}}
@@ -232,7 +296,7 @@ ol.addEventListener('focusin',e=>{const l=e.target.closest('li');if(l&&!l.classL
 $('main>div').addEventListener('click',e=>{const b=e.target.closest('i');if(b)show(b.dataset.for,'li')});
 document.addEventListener('input',keep);
 $('#save').onclick=()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(data(),null,1)],{type:'application/json'}));a.download=info.name;a.click()};
-try{const s=JSON.parse(localStorage[key]||'null');if(s){s.o.forEach(id=>ol.append(lis.find(l=>l.dataset.id==id)));
+try{const s=JSON.parse(localStorage[key]||'null');if(s){for(const i in s.d.fields||{})$('[data-field="'+i+'"] input').value=s.d.fields[i];s.o.forEach(id=>ol.append(lis.find(l=>l.dataset.id==id)));
  for(const id in s.d.items)for(const f in s.d.items[id]){const x=ol.querySelector('li[data-id="'+id+'"] [data-f="'+f+'"]');x.type=='checkbox'?x.checked=s.d.items[id][f]:x.value=s.d.items[id][f]}}}catch(e){}
 todo();
 </script></html>"""
